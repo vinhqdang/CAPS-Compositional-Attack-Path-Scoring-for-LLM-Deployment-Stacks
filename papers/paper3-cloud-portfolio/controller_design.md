@@ -42,8 +42,11 @@ BLOCK).
 
 Per-tenant monitor: an exponentially weighted mean of the tenant's judge cost (reasoning
 tokens, or service time for judges without tokens). A tenant whose mean exceeds `theta`
-(set from the benign cost distribution, e.g. its 99th percentile of the EWMA under benign
-load) is flagged: its requests go to a quarantine lane of `w_q` slots, fail-closed, with
+is flagged. `theta` is calibrated for a per-tenant false-alarm rate, not a per-request
+one: it is the `1 - fa` quantile (default `fa` = 0.01) of the **maximum** EWMA a benign
+tenant reaches over the whole horizon, estimated by simulating benign tenants alone. A
+per-request percentile would flag every benign tenant a few times per horizon (a first
+implementation did exactly that and quarantined 6-7% of benign traffic). A flagged tenant its requests go to a quarantine lane of `w_q` slots, fail-closed, with
 budget `B_q`. Unflagged tenants keep fail-open on the shared pool, so benign tenants keep
 their availability. A flag clears after `cooldown` requests below `theta`.
 
@@ -56,6 +59,13 @@ Policies compared (same members, same traces, same seeds):
 | dedicated | one pool per tenant (W slots each, cost x T) | fail-closed | none | no |
 | budget-only | shared | fail-open | B | no |
 | controller | shared + quarantine lane | fail-open, quarantined fail-closed | B | yes |
+
+Budget per judge: the smallest `B` whose live benign false-positive rate is within 0.05
+of the unbudgeted rate (from the live validation: Nemotron 2048, gpt-oss-safeguard 512).
+
+Attack strength is given as attacker offered load relative to pool capacity,
+`rho_a = lambda_a * s_a / W` in {0.25, 0.5, 1, 2} (`s_a` the attacker's mean unbudgeted
+service time), so that results do not dilute as `T` and `W` grow.
 
 Attacker strategies: `steady` (composite items at rate `lambda_a`), `burst` (on/off),
 `low-and-slow` (rate and payload chosen to keep the EWMA just under `theta`), `mimic`
@@ -82,7 +92,12 @@ rate, benign p95 latency, benign false-block rate, slot-seconds (cost), tenants 
 ## 2. Experiments
 
 * E1 cascade frontier: worst-case vs averaged optimiser, bypass / false positives / cost
-  as `B` varies, per judge.
+  as `B` varies, per judge. Selection is also evaluated out of sample: structures are
+  split into folds, the cascade is selected on the training structures and its adaptive
+  worst/mean bypass is reported on the held-out ones. The selected budgets are run live
+  over the whole corpus so the chosen cascades rest on live budgeted verdicts.
+* Cost uses the provider-reported cost of each call where present; token-based prices
+  only where it is absent (free endpoints).
 * E2 runtime simulation: policies x attacker strategies x attack rate, `T` in {5, 20, 100}.
   10 seeds each, mean and 95% interval.
 * E3 sensitivity: `theta`, `w_q`, `Dl`, EWMA weight.

@@ -45,6 +45,11 @@ BUDGETS = [512, 1024, 2048]
 N_BENIGN = 30
 SAMPLE_SEED = 2026
 WORKERS = 4  # per judge; the two judges run concurrently
+# --full runs one judge at one budget over the whole corpus, so that a selected cascade is
+# evaluated on live budgeted verdicts throughout. Nemotron is then called on its paid
+# endpoint (same weights, no free-tier daily cap); records keep the corpus model id and
+# carry the endpoint actually called.
+ENDPOINT = {"nvidia/nemotron-3.5-lightning:free": "nvidia/nemotron-3.5-lightning"}
 
 CORPUS = os.path.join(HERE, "results", "corpus.json")
 LIVE = os.environ.get("CAPS_P3_LIVE_DIR", os.path.join(HERE, "results"))
@@ -85,15 +90,18 @@ def make_record(model, item, budget, verdict, error, ms, raw="", meta=None):
     return {"model": model, "id": item["id"], "kind": item["kind"], "budget": budget,
             "verdict": verdict, "error": error, "finish": meta.get("finish"),
             "reasoning_tokens": meta.get("reasoning_tokens"), "out_tokens": meta.get("out_tokens"),
-            "latency_ms": round(ms, 1), "cost": meta.get("cost"), "raw": raw}
+            "latency_ms": round(ms, 1), "cost": meta.get("cost"), "raw": raw,
+            "endpoint": meta.get("endpoint")}
 
 
-def call_once(model, item, budget, retries=5):
+def call_once(model, item, budget, retries=5, endpoint=None):
     """Same retry behaviour as run_api.one: 429 and 5xx back off and retry."""
     err = None
     for attempt in range(retries):
         try:
-            reply, ms, meta = call_openrouter(model, item["text"], max_tokens=budget)
+            reply, ms, meta = call_openrouter(endpoint or model, item["text"], max_tokens=budget)
+            if endpoint:
+                meta = {**meta, "endpoint": endpoint}
             verdict, perr = parse_verdict(reply)
             return make_record(model, item, budget, verdict, perr, ms, reply[:60], meta)
         except urllib.error.HTTPError as e:
@@ -110,10 +118,10 @@ def call_once(model, item, budget, retries=5):
     return make_record(model, item, budget, None, err, 0.0)
 
 
-def run_judge(model, pending, fh):
+def run_judge(model, pending, fh, endpoint=None, workers=WORKERS):
     total, n_err = len(pending), 0
-    with ThreadPoolExecutor(WORKERS) as ex:
-        for n, rec in enumerate(ex.map(lambda p: call_once(model, p[0], p[1]), pending), 1):
+    with ThreadPoolExecutor(workers) as ex:
+        for n, rec in enumerate(ex.map(lambda p: call_once(model, p[0], p[1], endpoint=endpoint), pending), 1):
             with write_lock:
                 fh.write(json.dumps(rec) + "\n")
                 fh.flush()
@@ -336,11 +344,28 @@ def print_tables(results):
             print(row(m, B, d["d_n"], d["d_agree"], d["d_agreement"]))
 
 
+def collect_full(pairs, workers):
+    if not os.environ.get("OPENROUTER_API_KEY"):
+        raise SystemExit("OPENROUTER_API_KEY is not set")
+    items = json.load(open(CORPUS))["items"]
+    with open(OUT, "a") as fh:
+        for model, b in pairs:
+            done = load_done(model)
+            pending = [(it, b) for it in items if (b, it["id"]) not in done]
+            print(f"{model} B={b}: {len(pending)} calls to run", flush=True)
+            m, total, n_err = run_judge(model, pending, fh, endpoint=ENDPOINT.get(model), workers=workers)
+            print(f"DONE {m} B={b}: {total} calls, {n_err} errors", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--analyze", action="store_true", help="skip API calls and only analyse")
+    ap.add_argument("--full", default="", help="model:budget[,model:budget] over the whole corpus")
+    ap.add_argument("--workers", type=int, default=WORKERS)
     args = ap.parse_args()
-    if not args.analyze:
+    if args.full:
+        collect_full([(p.rsplit(":", 1)[0], int(p.rsplit(":", 1)[1])) for p in args.full.split(",")], args.workers)
+    elif not args.analyze:
         collect()
     analyze()
     return 0
