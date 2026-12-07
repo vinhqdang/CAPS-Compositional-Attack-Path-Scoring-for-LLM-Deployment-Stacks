@@ -110,3 +110,32 @@ composite items and a benign sample. Record finish reason, latency and verdict. 
 that (a) truncated calls end at the budget with bounded latency, (b) the linear
 truncation model of C1 predicts the measured latency, and (c) the recorded-token
 abstention rule matches the live abstentions.
+
+## 4. Implementation status and caveats (round 5)
+
+Implemented in `caps/simulate.py`, `caps/controller.py`, `experiments/paper3/controller_eval.py`
+(results in `experiments/paper3/results/controller.json`, log in `controller_eval_log.txt`).
+Changes from section 1-3: the cost EWMA is causal (read at arrival, charged on completion
+with the service actually consumed; queued drops charge nothing); occupancy is a
+time-integrated EWMA of busy slots in all lanes, normalised by `W / active established
+tenants`; flags clear after a time-based cooldown (300 s); established, unflagged tenants
+are fail-open on a deficit-round-robin shared lane, new accounts go to a fail-closed
+probation lane (`w_p` = 2).
+
+Calibration. Main setting: thresholds from benign tenants on the evaluation benign item
+distribution with seeds disjoint from evaluation (a tenant's own traffic history). This is
+matched to the evaluation population. With the disjoint 33-item half, transfer fails at
+margin 1.0 (all benign tenants flagged, false block 0.64) and holds at margin 1.5 (no flags,
+false block equal to budget-only). An earlier round charged the cap to queued drops; that
+created an absorbing flag state and a 0.65 false block with no attacker, and was removed.
+
+Findings to state in the paper (independent review, round 5):
+* Under budget, the judges never ALLOW a composite item (Nemotron B=2048: 44 BLOCK, 16
+  abstain of 60). Attack success therefore measures only the fail-open timeout channel.
+* In E2 every attacker is a new account, so the controller's zero there comes from
+  probation; the monitors are exercised by the ablations and by established attackers (G ii).
+* Attackers low_and_slow and max_unflagged are white-box (they know theta and kappa).
+* Benign new accounts are not modelled, so the benign cost of probation is unmeasured.
+* Attack success is diluted by flood volume; report allowed injections per hour as well.
+* Dedicated pools (no budget) also give zero attack success with a slightly lower false
+  block; they are not budget- or capacity-matched (gpt-oss: 1.9x reserved slots).
