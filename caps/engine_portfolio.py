@@ -791,11 +791,13 @@ def empirical_greedy(
     """Greedy member addition on the empirical objective; ties broken by mean bypass.
 
     Candidates whose addition would push the ensemble's false-positive rate above
-    ``max_fp`` are skipped, mirroring the constraint the exact search applies.
+    ``max_fp`` are skipped, mirroring the constraint the exact search applies. The
+    search stops early once no member strictly improves (worst, mean) bypass.
     """
     mean_key = key.replace("worst", "mean")
     chosen: List[str] = []
     traj = []
+    prev = None
     for _ in range(budget):
         best = None
         for m in c.models:
@@ -807,8 +809,9 @@ def empirical_greedy(
             score = (e[key], e[mean_key])
             if best is None or score < best[1]:
                 best = (m, score)
-        if best is None:
-            break
+        if best is None or (traj and best[1] >= prev):
+            break  # no feasible member improves the objective: stop rather than pay for one
+        prev = best[1]
         chosen.append(best[0])
         traj.append((tuple(sorted(chosen)), best[1][0]))
     return traj

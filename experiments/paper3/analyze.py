@@ -198,6 +198,17 @@ def heatmap(c, models, k):
     return out
 
 
+def rank(e, key="adaptive_worst"):
+    """Selection order: worst-case bypass, then mean bypass, then false positives, then p95."""
+    return (e[key], e[key.replace("worst", "mean")], e["fp"], e["latency_p95_ms"] or 0)
+
+
+def best_within(bbs, budget, key="adaptive_worst"):
+    """Exact optimum under a member budget: the best ensemble of any size up to it."""
+    cands = [e for s, e in bbs.items() if s <= budget]
+    return min(cands, key=lambda e: rank(e, key)) if cands else None
+
+
 def best_by_size(evaluated, key, policy="fail_closed", max_fp=1.0):
     best = {}
     for e in evaluated:
@@ -206,7 +217,7 @@ def best_by_size(evaluated, key, policy="fail_closed", max_fp=1.0):
         if e["fp"] is None or e["fp"] > max_fp + 1e-12:
             continue
         cur = best.get(e["size"])
-        score = (e[key], e["fp"], e["latency_p95_ms"] or 0)
+        score = rank(e, key)
         if cur is None or score < cur[0]:
             best[e["size"]] = (score, e)
     return {s: v[1] for s, v in sorted(best.items())}
@@ -428,10 +439,10 @@ def main():
 
     # Greedy vs exact.
     out["greedy"] = []
-    print("\nGreedy vs exact (adaptive worst, fail-closed)")
+    print("\nGreedy vs exact (adaptive worst, fail-closed, best of size <= budget)")
     for b in range(1, min(6, len(full)) + 1):
         tr = empirical_greedy(c, b, k=K_DEFAULT, max_fp=MAX_FP)
-        ex = bbs.get(b)
+        ex = best_within(bbs, b)
         g = tr[-1][1] if tr else None
         row = {"budget": b, "greedy_members": list(tr[-1][0]) if tr else [], "greedy": g,
                "exact": ex["adaptive_worst"] if ex else None,
@@ -442,10 +453,12 @@ def main():
 
     # RQ4: pooled vs dedicated as tenants grow, holding members fixed.
     out["tenancy"] = []
-    if out["smallest_zero_adaptive"]:
-        mem = tuple(out["smallest_zero_adaptive"]["members"])
-    else:
-        mem = bbs[max(bbs)]["portfolio"].members
+    # Pooling only changes cost and blast radius for self-hosted members (API guardrails
+    # have no per-instance cost), so the tenancy comparison uses the best self-hosted ensemble.
+    hosted = [e for e in evaluated if e["portfolio"].timeout_policy == "fail_closed"
+              and e["portfolio"].sharing == "pooled" and e["fp"] is not None and e["fp"] <= MAX_FP + 1e-12
+              and all(c.fixed_cost_per_instance.get(m, 0) > 0 for m in e["portfolio"].members)]
+    mem = min(hosted, key=rank)["portfolio"].members
     print(f"\nRQ4  tenancy, members {[m for m in mem]}")
     for T in TENANTS:
         for sh in ("pooled", "dedicated"):
