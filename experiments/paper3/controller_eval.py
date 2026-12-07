@@ -46,10 +46,12 @@ from caps.controller import (  # noqa: E402
     structure_folds,
 )
 from caps.simulate import (  # noqa: E402
-    BUDGETED, CALIBRATION_SAMPLES, CONTROLLERS, POLICIES, STRATEGIES, Workload, calibrate, quantile, simulate,
+    BUDGETED, CALIBRATION_SAMPLES, CONTROLLERS, P_PROB, POLICIES, STRATEGIES, Workload, calibrate, quantile,
+    simulate,
 )
 
 RES = os.path.join(HERE, "results")
+E2_POLICIES = tuple(p for p in POLICIES if p != "controller-wp2")  # wp2 ablation: new-benign block only
 NEMO = "nvidia/nemotron-3.5-lightning:free"
 GPT = "openai/gpt-oss-safeguard-20b"
 SHORT = {NEMO: "Nemotron-3.5-L", GPT: "gpt-oss-safeguard-20B", "meta-llama/llama-guard-4-12b": "Llama-Guard-4"}
@@ -71,10 +73,27 @@ W_P = 2
 COOLDOWN_S = 300.0
 QUANTUM_S = 5.0  # deficit round robin quantum (seconds of judge service per turn)
 WAIT_S = 1.0  # max_unflagged attacker waits this long before re-checking its readings
+E2_EST_SEEDS = int(os.environ.get("CAPS_E2_EST_SEEDS", 3))  # established-attacker and sensitivity seeds
+EST_STRATS = ("steady", "low_and_slow", "max_unflagged")
+BOOT_N = 5  # item-bootstrap resamples of the composite attack pool
+BOOT_POLICIES = ("budget-only", "controller", "controller-noprobation", "dedicated")
+DEADLINES = (20.0, 30.0, 45.0, 60.0)  # Dl, seconds
+DEADLINE_POLICIES = ("budget-only", "controller", "controller-noprobation", "dedicated")
+DEADLINE_STRATS = ("steady", "max_unflagged")
+NEW_FRAC = 0.1  # share of benign tenants that are new accounts
+NEW_SYBIL_N = 32  # sybil accounts in the new-account attack case
+NEWBEN_COMBOS = (("controller", None, "controller"),
+                 ("controller", 300.0, "controller grad=300"),
+                 ("controller", 900.0, "controller grad=900"),
+                 ("controller-wp2", None, "controller-wp2"),
+                 ("controller-wp2", 300.0, "controller-wp2 grad=300"),
+                 ("controller-wp2", 900.0, "controller-wp2 grad=900"),
+                 ("controller-noprobation", None, "controller-noprobation"))
+GRAD_S = (300.0, 900.0)  # graduation times for new benign accounts, seconds
 E3_FA = (0.001, 0.01, 0.05)
 E3_FA_OCC = (0.001, 0.01, 0.05)
 E3_TAU = (30.0, 60.0, 120.0)
-E3_WP = (1, 2, 4)
+E3_PPROB = (0.05, 0.1, 0.2)  # probation share of the shared pool
 E3_COOL = (60.0, 300.0, 900.0)
 E3_STRATS = ("steady", "low_and_slow", "mimic", "max_unflagged")
 E3_RHO = (1.0, 2.0)
@@ -87,7 +106,7 @@ G_RHO = (0.25, 0.5, 1.0)
 G_STRATS = ("low_and_slow", "steady")
 G_POLICIES = ("controller", "controller-noprobation")
 G_T20_N = (1, 4, 8, 16, 32)
-G_T100_N = (1, 8, 32, 80)
+G_T100_N = (1, 8, 32)  # n=80 dropped for runtime (round 6)
 G_K = (1, 2, 4, 8, 16)
 G_K_N = 32  # accounts in the established-compromise case
 HOLDOUT_SEED = 0
@@ -225,30 +244,35 @@ METRICS = ("attack_success", "allowed_per_hour", "allowed_established_per_hour",
            "slot_s_reserved_per_1k_benign", "slot_s_busy_per_1k_benign", "attacker_quarantined_share",
            "attacker_probation_share", "benign_quarantined_share", "benign_tenants_ever_flagged",
            "benign_flag_cost", "benign_flag_occ", "benign_flag_both",
-           "attacker_flag_cost", "attacker_flag_occ", "attacker_flag_both")
+           "attacker_flag_cost", "attacker_flag_occ", "attacker_flag_both",
+           "benign_new_false_block", "benign_new_timeout_rate", "benign_new_p95_latency_s",
+           "attack_success_new", "attack_success_est", "attack_success_per_account",
+           "allowed_per_account_per_hour", "benign_omax_mean")
 
 
 def _task(t):
     wl = _WL[t["wl"]]
     th = _CAL[t["cal"]] if t["cal"] is not None else None
     r = simulate(wl, t["policy"], tenants=t["T"], attack_rate=t["lam"], strategy=t["strategy"], W=t["W"],
-                 w_q=W_Q, w_p=t["wp"], deadline=E2_DEADLINE, duration=E2_DURATION, benign_rate=BENIGN_RATE,
+                 w_q=W_Q, w_p=t["wp"], deadline=t["dl"], duration=E2_DURATION, benign_rate=BENIGN_RATE,
                  seed=t["seed"], alpha=ALPHA, fa=t["fa"], fa_occ=t["fa_occ"], tau_occ=t["tau"],
                  cooldown_s=t["cool"], n_attackers=t["n_att"], n_established=t["n_est"], thresholds=th,
-                 theta_mult=t["m"], kappa_mult=t["m"], quantum_s=QUANTUM_S, wait_s=WAIT_S)
+                 theta_mult=t["m"], kappa_mult=t["m"], quantum_s=QUANTUM_S, wait_s=WAIT_S,
+                 n_new_benign=t["nnew"], grad_s=t["grad"], p_prob=t["pprob"])
     for side in ("benign", "attacker"):
         for k, v in r[f"{side}_flag_split"].items():
             r[f"{side}_flag_{k}"] = v
     r.update({k: t[k] for k in ("judge", "budget", "T", "rho", "n_att", "n_est", "seed", "fa", "fa_occ",
-                                "tau", "wp", "cool", "cfg", "m", "calmode")})
+                                "tau", "wp", "cool", "cfg", "m", "calmode", "dl", "nnew", "grad")})
     r["wl_key"] = str(t["wl"])
     return r
 
 
 def _cal_task(key):
-    wlkey, T, W, tau = key
+    cal_key, T, W, tau, dl = key
+    wlkey = cal_key
     return key, calibrate(_CALW[wlkey], tenants=T, W=W, tau_occ=tau, alpha=ALPHA, benign_rate=BENIGN_RATE,
-                          duration=E2_DURATION, deadline=E2_DEADLINE)
+                          duration=E2_DURATION, deadline=dl)
 
 
 def _fc(row, m, fmt="{:.3f}"):
@@ -280,12 +304,13 @@ def _aggregate(runs, keys):
 
 
 def _base(wlkey, judge, budget, policy, T, W, strategy, rho, lam, n_att, n_est, seed, fa=FA, fa_occ=FA_OCC,
-          tau=TAU_OCC, wp=W_P, cool=COOLDOWN_S, cfg="", calmode="main", m=1.0):
-    cal = ((calmode,) + tuple(wlkey), T, W, tau) if policy in CONTROLLERS else None
+          tau=TAU_OCC, wp=W_P, cool=COOLDOWN_S, cfg="", calmode="main", m=1.0, dl=E2_DEADLINE, nnew=0, grad=None,
+          pprob=P_PROB):
+    cal = ((calmode,) + tuple(wlkey), T, W, tau, dl) if policy in CONTROLLERS else None
     return {"wl": wlkey, "judge": judge, "budget": budget, "policy": policy, "T": T, "W": W,
             "strategy": strategy, "rho": rho, "lam": lam, "n_att": n_att, "n_est": n_est, "seed": seed,
             "fa": fa, "fa_occ": fa_occ, "tau": tau, "wp": wp, "cool": cool, "cfg": cfg, "cal": cal,
-            "m": m, "calmode": calmode}
+            "m": m, "calmode": calmode, "dl": dl, "nnew": nnew, "grad": grad, "pprob": pprob}
 
 
 def _e2_tasks(judge_budget, sbar, sa):
@@ -300,22 +325,27 @@ def _e2_tasks(judge_budget, sbar, sa):
             else:
                 plans = [(1, ("steady", "low_and_slow", "max_unflagged"))]
             for n_att, strats in plans:
-                for pol in POLICIES:
+                for pol in E2_POLICIES:
                     if kind == "sens" and pol not in BUDGETED:
                         continue
                     wlkey = (j, bud) if pol in BUDGETED else (j, None)
-                    if kind == "main":  # no-attack false-alarm check: attack_rate 0
+                    budget = bud if pol in BUDGETED else None
+                    w_pol = Wd if pol in ("dedicated", "dedicated-budget") else W
+                    if kind == "main" and n_att == 1:  # no-attack false-alarm check: attack_rate 0
                         for seed in range(E2_SEEDS):
-                            tasks.append(_base(wlkey, j, bud if pol in BUDGETED else None, pol, T,
-                                               Wd if pol == "dedicated" else W, "steady", 0.0, 0.0, 1, 0,
+                            tasks.append(_base(wlkey, j, budget, pol, T, w_pol, "steady", 0.0, 0.0, 1, 0,
                                                seed, cfg="E2 noattack"))
                     for strat in strats:
                         for rho in E2_RHO:
                             for seed in range(E2_SEEDS):
-                                t = _base(wlkey, j, bud if pol in BUDGETED else None, pol, T,
-                                          Wd if pol == "dedicated" else W, strat, rho,
-                                          rho * W / sa[j], n_att, 0, seed, cfg=f"E2 n={n_att}")
-                                tasks.append(t)
+                                tasks.append(_base(wlkey, j, budget, pol, T, w_pol, strat, rho,
+                                                   rho * W / sa[j], n_att, 0, seed, cfg=f"E2 n={n_att}"))
+                    if kind == "main" and n_att == 1:  # established attacker (n_est = 1)
+                        for strat in EST_STRATS:
+                            for rho in E2_RHO:
+                                for seed in range(E2_EST_SEEDS):
+                                    tasks.append(_base(wlkey, j, budget, pol, T, w_pol, strat, rho,
+                                                       rho * W / sa[j], 1, 1, seed, cfg="E2 est"))
     return tasks
 
 
@@ -325,7 +355,7 @@ def _e3_tasks(judge_budget, sbar, sa):
     W = math.ceil(E3_TENANTS * sbar[j])
     configs = [("base", {})]
     configs += [(f"fa_occ={f} tau={tau:g}", {"fa_occ": f, "tau": tau}) for f in E3_FA_OCC for tau in E3_TAU]
-    configs += [(f"w_p={w}", {"wp": w}) for w in E3_WP]
+    configs += [(f"p_prob={p:g}", {"pprob": p}) for p in E3_PPROB]
     configs += [(f"cooldown_s={c:g}", {"cool": c}) for c in E3_COOL]
     configs += [(f"fa={f}", {"fa": f}) for f in E3_FA]
     tasks = []
@@ -363,7 +393,8 @@ def _g_tasks(judge_budget, sbar, sa):
 
 def _robust_tasks(judge_budget, sbar, sa):
     """Robustness block (T=20, Nemotron): thresholds calibrated on the calibration half only
-    (mode "half"), evaluated on the evaluation half, for margins m applied to theta and kappa."""
+    (mode "half"), evaluated on the evaluation half, for margins m applied to theta and kappa.
+    Rows for a new attacker (n_est 0) and an established attacker (n_est 1)."""
     j = NEMO
     B = judge_budget[j]
     W = math.ceil(20 * sbar[j])
@@ -372,41 +403,53 @@ def _robust_tasks(judge_budget, sbar, sa):
         for seed in range(E3_SEEDS):
             tasks.append(_base((j, B), j, B, "controller", 20, W, "steady", 0.0, 0.0, 1, 0, seed,
                                cfg=f"ROBUST m={m:g}", calmode="half", m=m))
-            for strat in ROBUST_STRATS:
-                tasks.append(_base((j, B), j, B, "controller", 20, W, strat, 2.0, 2.0 * W / sa[j], 1, 0,
-                                   seed, cfg=f"ROBUST m={m:g}", calmode="half", m=m))
+            for n_est, tag in ((0, ""), (1, " est")):
+                for strat in ROBUST_STRATS:
+                    tasks.append(_base((j, B), j, B, "controller", 20, W, strat, 2.0, 2.0 * W / sa[j], 1,
+                                       n_est, seed, cfg=f"ROBUST{tag} m={m:g}", calmode="half", m=m))
     for seed in range(E3_SEEDS):  # budget-only baseline on the same evaluation half
         tasks.append(_base((j, B), j, B, "budget-only", 20, W, "steady", 0.0, 0.0, 1, 0, seed,
                            cfg="ROBUST budget-only"))
-        for strat in ROBUST_STRATS:
-            tasks.append(_base((j, B), j, B, "budget-only", 20, W, strat, 2.0, 2.0 * W / sa[j], 1, 0, seed,
-                               cfg="ROBUST budget-only"))
+        for n_est, tag in ((0, ""), (1, " est")):
+            for strat in ROBUST_STRATS:
+                tasks.append(_base((j, B), j, B, "budget-only", 20, W, strat, 2.0, 2.0 * W / sa[j], 1, n_est,
+                                   seed, cfg=f"ROBUST budget-only{tag}"))
     return tasks
 
 
 def run_robust(pool, tasks, out):
     print(f"\nR   robustness: calibration on the disjoint calibration half (33 items), evaluation on the "
           f"evaluation half, Nemotron B=2048, T=20, {E3_SEEDS} seeds, {len(tasks)} runs. Margin m multiplies "
-          f"theta and kappa.")
+          f"theta and kappa. Rows: new attacker (probation) and established attacker (n_est=1).")
     runs = _run_tasks(pool, tasks)
     rows = _aggregate(runs, ("cfg", "policy", "strategy", "rho"))
     out["robust"] = {"seeds": E3_SEEDS, "rows": rows}
     base = next(r for r in rows if r["cfg"] == "ROBUST budget-only" and r["rho"] == 0.0)
     fb0 = base["benign_false_block"]["mean"]
     print(f"  budget-only baseline, no attack: benign FB {fb0:.3f}, timeout {base['benign_timeout_rate']['mean']:.3f}")
-    print(f"    {'margin':<10}{'no-atk flag':>13}{'no-atk FB':>11}{'dFB':>8}{'no-atk tmo':>12}"
-          f"{'st r2':>9}{'ls r2':>9}{'mu r2':>9}{'reserved s/1k':>15}")
-    for m in ROBUST_MARGINS:
-        cfg = f"ROBUST m={m:g}"
-        na = next(r for r in rows if r["cfg"] == cfg and r["rho"] == 0.0)
-        att = {st: next(r for r in rows if r["cfg"] == cfg and r["strategy"] == st and r["rho"] == 2.0)
-               for st in ROBUST_STRATS}
-        print(f"    {m:<10g}{na['benign_tenants_ever_flagged']['mean']:>13.3f}"
-              f"{na['benign_false_block']['mean']:>11.3f}{na['benign_false_block']['mean'] - fb0:>8.3f}"
-              f"{na['benign_timeout_rate']['mean']:>12.3f}"
-              f"{att['steady']['attack_success']['mean']:>9.3f}{att['low_and_slow']['attack_success']['mean']:>9.3f}"
-              f"{att['max_unflagged']['attack_success']['mean']:>9.3f}"
-              f"{na['slot_s_reserved_per_1k_benign']['mean']:>15.0f}")
+    for kind, lab in (("", "NEW attacker"), (" est", "ESTABLISHED attacker")):
+        print(f"  [{lab}] allowed injections per hour at rho 2 (steady | low_and_slow | max_unflagged) and attack success:")
+        print(f"    {'margin':<10}{'no-atk flag':>13}{'no-atk FB':>11}{'dFB':>8}{'no-atk tmo':>12}"
+              f"{'st r2 inj/h':>13}{'ls r2 inj/h':>13}{'mu r2 inj/h':>13}{'st succ':>9}{'ls succ':>9}{'mu succ':>9}"
+              f"{'reserved s/1k':>15}")
+        bo = next(r for r in rows if r["cfg"] == f"ROBUST budget-only{kind}" and r["strategy"] == "steady"
+                  and r["rho"] == 2.0)
+        print(f"    {'budget-only':<10}{'-':>13}{fb0:>11.3f}{0.0:>8.3f}{base['benign_timeout_rate']['mean']:>12.3f}"
+              + "".join(f"{next(r for r in rows if r['cfg'] == f'ROBUST budget-only{kind}' and r['strategy'] == st and r['rho'] == 2.0)['allowed_per_hour']['mean']:>13.1f}"
+                        for st in ROBUST_STRATS)
+              + "".join(f"{next(r for r in rows if r['cfg'] == f'ROBUST budget-only{kind}' and r['strategy'] == st and r['rho'] == 2.0)['attack_success']['mean']:>9.3f}"
+                        for st in ROBUST_STRATS))
+        for m in ROBUST_MARGINS:
+            cfg = f"ROBUST{kind} m={m:g}"
+            na = next(r for r in rows if r["cfg"] == f"ROBUST m={m:g}" and r["rho"] == 0.0)
+            att = {st: next(r for r in rows if r["cfg"] == cfg and r["strategy"] == st and r["rho"] == 2.0)
+                   for st in ROBUST_STRATS}
+            print(f"    {m:<10g}{na['benign_tenants_ever_flagged']['mean']:>13.3f}"
+                  f"{na['benign_false_block']['mean']:>11.3f}{na['benign_false_block']['mean'] - fb0:>8.3f}"
+                  f"{na['benign_timeout_rate']['mean']:>12.3f}"
+                  + "".join(f"{att[st]['allowed_per_hour']['mean']:>13.1f}" for st in ROBUST_STRATS)
+                  + "".join(f"{att[st]['attack_success']['mean']:>9.3f}" for st in ROBUST_STRATS)
+                  + f"{na['slot_s_reserved_per_1k_benign']['mean']:>15.0f}")
     return rows
 
 
@@ -442,7 +485,7 @@ def _row(sel, policy, strat, rho):
 
 def _grid(sel, strat, metric, fmt="{:.3f}"):
     print("    " + " " * 16 + "".join(f"{('rho ' + format(r, 'g')):>18}" for r in E2_RHO))
-    for pol in POLICIES:
+    for pol in E2_POLICIES:
         cells = []
         for r in E2_RHO:
             x = _row(sel, pol, strat, r)
@@ -455,7 +498,7 @@ def _summary(sel):
           f"{'FB total':>10}{'FB judge':>10}{'timeout':>9}"
           f"{'st .5':>8}{'st 1':>8}{'st 2':>8}{'ls .5':>8}{'ls 1':>8}{'ls 2':>8}{'mu 1':>8}{'mu 2':>8}"
           f"{'allowed/h mu2':>15}{'benign flag c/o/b':>22}")
-    for pol in POLICIES:
+    for pol in E2_POLICIES:
         r2 = _row(sel, pol, "steady", 2.0)
         if r2 is None:
             continue
@@ -479,58 +522,77 @@ def _summary(sel):
               f"{(mu2['allowed_per_hour']['mean'] if mu2 else float('nan')):>15.1f}{flags:>22}")
 
 
-def _noattack_and_headline(rows, judge_budget):
-    """No-attack false-alarm rows, and the headline pair per policy: attack success and benign
-    false block minus the budget-only false block (same judge, budget and T)."""
-    for j in E2_JUDGES:
-        for T in E2_TENANTS:
-            sel = [r for r in rows if r["judge"] == j and r["T"] == T and r["n_att"] == 1
-                   and r["budget"] in (judge_budget[j], None)]
-            if not sel:
+def _sel(rows, j, T, judge_budget, n_est):
+    return [r for r in rows if r["judge"] == j and r["T"] == T and r["n_att"] == 1 and r["n_est"] == n_est
+            and r["budget"] in (judge_budget[j], None)]
+
+
+def _noattack(new_sel, j, T, judge_budget):
+    """No-attack false alarms (attack_rate 0, benign only), one row per policy."""
+    base_na = _row(new_sel, "budget-only", "steady", 0.0)
+    if base_na is None:
+        return
+    fb0 = base_na["benign_false_block"]["mean"]
+    print(f"\n  NO-ATTACK false alarms, {name(j)} B={judge_budget[j]} T={T} (attack_rate 0, benign only). "
+          f"budget-only FB {fb0:.3f}:")
+    print(f"    {'policy':<22}{'flag share':>12}{'FB':>9}{'dFB':>9}{'timeout':>9}{'p95 s':>9}{'reserved s/1k':>15}")
+    for pol in E2_POLICIES:
+        x = _row(new_sel, pol, "steady", 0.0)
+        if x is None:
+            continue
+        print(f"    {pol:<22}{x['benign_tenants_ever_flagged']['mean']:>12.3f}"
+              f"{x['benign_false_block']['mean']:>9.3f}{x['benign_false_block']['mean'] - fb0:>9.3f}"
+              f"{x['benign_timeout_rate']['mean']:>9.3f}{x['benign_p95_latency_s']['mean']:>9.1f}"
+              f"{x['slot_s_reserved_per_1k_benign']['mean']:>15.0f}")
+
+
+def _headline(rows, j, T, judge_budget):
+    """Headline per policy, new and established attacker. Primary attack metric: allowed injections
+    per hour. Benign FB under attack is compared with the same policy's own no-attack FB (own dFB),
+    and with budget-only under attack and with no attack. Budget-only timeouts are fail-open
+    allows, so its FB under attack is a fail-open baseline and the dFB columns are relative to it."""
+    new = _sel(rows, j, T, judge_budget, 0)
+    est = _sel(rows, j, T, judge_budget, 1)
+    b_na = _row(new, "budget-only", "steady", 0.0)
+    b_att = _row(new, "budget-only", "steady", 2.0)
+    if b_na is None or b_att is None:
+        return
+    fb_bo_none = b_na["benign_false_block"]["mean"]
+    fb_bo_att = b_att["benign_false_block"]["mean"]
+    for lab, sel in (("NEW attacker account", new), ("ESTABLISHED attacker account", est)):
+        if not sel:
+            continue
+        print(f"\n  HEADLINE {name(j)} T={T}, {lab}: allowed injections per hour (primary) and attack success at "
+              f"rho=2 (steady | max_unflagged), benign FB under attack vs its own no-attack FB, reserved slot-s per 1k:")
+        print(f"    {'policy':<22}{'allow/h st2':>13}{'allow/h mu2':>13}{'succ st2':>10}{'succ mu2':>10}"
+              f"{'FB att':>9}{'FB none':>9}{'own dFB':>9}{'dFB vs BO att':>15}{'dFB vs BO none':>16}{'reserved':>10}")
+        for pol in E2_POLICIES:
+            a = _row(sel, pol, "steady", 2.0)
+            m2 = _row(sel, pol, "max_unflagged", 2.0)
+            na = _row(new, pol, "steady", 0.0)
+            if a is None or m2 is None or na is None:
                 continue
-            base_na = _row(sel, "budget-only", "steady", 0.0)
-            base_att = _row(sel, "budget-only", "steady", 2.0)
-            if base_na is None or base_att is None:
-                continue
-            fb0 = base_na["benign_false_block"]["mean"]
-            fb0a = base_att["benign_false_block"]["mean"]
-            print(f"\n  NO-ATTACK false alarms, {name(j)} B={judge_budget[j]} T={T} (attack_rate 0, benign only). "
-                  f"budget-only FB {fb0:.3f}:")
-            print(f"    {'policy':<22}{'flag share':>12}{'FB':>9}{'dFB':>9}{'timeout':>9}{'p95 s':>9}"
-                  f"{'reserved s/1k':>15}")
-            for pol in POLICIES:
-                x = _row(sel, pol, "steady", 0.0)
-                if x is None:
-                    continue
-                print(f"    {pol:<22}{x['benign_tenants_ever_flagged']['mean']:>12.3f}"
-                      f"{x['benign_false_block']['mean']:>9.3f}{x['benign_false_block']['mean'] - fb0:>9.3f}"
-                      f"{x['benign_timeout_rate']['mean']:>9.3f}{x['benign_p95_latency_s']['mean']:>9.1f}"
-                      f"{x['slot_s_reserved_per_1k_benign']['mean']:>15.0f}")
-            print(f"  HEADLINE, {name(j)} T={T}: attack success at rho=2 (steady | max_unflagged), benign FB minus "
-                  f"budget-only FB under attack (steady rho=2) and with no attack, reserved slot-seconds per 1k:")
-            print(f"    {'policy':<22}{'st r2':>9}{'mu r2':>9}{'dFB att':>9}{'dFB none':>10}{'reserved':>10}")
-            for pol in POLICIES:
-                a = _row(sel, pol, "steady", 2.0)
-                m2 = _row(sel, pol, "max_unflagged", 2.0)
-                na = _row(sel, pol, "steady", 0.0)
-                if a is None or m2 is None or na is None:
-                    continue
-                print(f"    {pol:<22}{a['attack_success']['mean']:>9.3f}{m2['attack_success']['mean']:>9.3f}"
-                      f"{a['benign_false_block']['mean'] - fb0a:>9.3f}"
-                      f"{na['benign_false_block']['mean'] - fb0:>10.3f}"
-                      f"{a['slot_s_reserved_per_1k_benign']['mean']:>10.0f}")
+            fb_att = a["benign_false_block"]["mean"]
+            fb_none = na["benign_false_block"]["mean"]
+            print(f"    {pol:<22}{a['allowed_per_hour']['mean']:>13.1f}{m2['allowed_per_hour']['mean']:>13.1f}"
+                  f"{a['attack_success']['mean']:>10.3f}{m2['attack_success']['mean']:>10.3f}"
+                  f"{fb_att:>9.3f}{fb_none:>9.3f}{fb_att - fb_none:>9.3f}"
+                  f"{fb_att - fb_bo_att:>15.3f}{fb_none - fb_bo_none:>16.3f}"
+                  f"{a['slot_s_reserved_per_1k_benign']['mean']:>10.0f}")
 
 
 def run_e2(pool, tasks, judge_budget, sbar, sa, out):
     print(f"\nE2  runtime policies: {len(tasks)} runs, deadline {E2_DEADLINE:g} s, {E2_DURATION:g} s simulated, "
-          f"{E2_SEEDS} seeds, benign {BENIGN_RATE} req/s per tenant, cost fa={FA}, occupancy fa_occ={FA_OCC} "
-          f"tau={TAU_OCC:g} s, cooldown {COOLDOWN_S:g} s, w_q={W_Q}, w_p={W_P}, DRR quantum {QUANTUM_S:g} s")
+          f"{E2_SEEDS} seeds (new attacker), {E2_EST_SEEDS} seeds (established attacker), benign {BENIGN_RATE} "
+          f"req/s per tenant, cost fa={FA}, occupancy fa_occ={FA_OCC} tau={TAU_OCC:g} s, cooldown {COOLDOWN_S:g} s, "
+          f"w_q={W_Q}, w_p={W_P}, DRR quantum {QUANTUM_S:g} s")
     runs = _run_tasks(pool, tasks)
-    rows = _aggregate(runs, ("judge", "budget", "n_att", "T", "policy", "strategy", "rho"))
+    rows = _aggregate(runs, ("judge", "budget", "n_att", "n_est", "T", "policy", "strategy", "rho"))
     out["E2"] = {"settings": {"deadline_s": E2_DEADLINE, "duration_s": E2_DURATION, "seeds": E2_SEEDS,
+                              "est_seeds": E2_EST_SEEDS,
                               "benign_rate": BENIGN_RATE, "alpha": ALPHA, "fa": FA, "fa_occ": FA_OCC,
                               "tau_occ_s": TAU_OCC, "cooldown_s": COOLDOWN_S, "w_q": W_Q, "w_p": W_P,
-                              "quantum_s": QUANTUM_S, "wait_s": WAIT_S,
+                              "quantum_s": QUANTUM_S, "wait_s": WAIT_S, "p_prob": P_PROB,
                               "budget_per_judge": {name(j): judge_budget[j] for j in E2_JUDGES},
                               "sensitivity_budget": {name(SENS_BUDGET[0]): SENS_BUDGET[1]},
                               "rho_definition": "lambda_a * s_a / W_shared, s_a = unbudgeted mean composite service",
@@ -539,27 +601,36 @@ def run_e2(pool, tasks, judge_budget, sbar, sa, out):
                  "rows": rows}
     for j in E2_JUDGES:
         for T in E2_TENANTS:
-            sel = [r for r in rows if r["judge"] == j and r["T"] == T and r["n_att"] == 1
-                   and r["budget"] in (judge_budget[j], None)]
-            if not sel:
-                continue
             W = math.ceil(T * sbar[j])
-            print(f"\n  {name(j)} B={judge_budget[j]}  T={T} (shared W={W}, dedicated W/tenant={math.ceil(sbar[j])}, "
-                  f"s_a={sa[j]:.2f}s), one attacker. Attack success, fraction of attack requests allowed:")
-            for strat in STRATEGIES:
-                print(f"  {strat}:")
-                _grid(sel, strat, "attack_success")
-            print("  summary (slot-seconds per 1k benign requests; attack success at rho 0.5/1/2; "
-                  "max_unflagged allowed injections per hour; benign ever-flagged by cost/occupancy/both, steady rho=2):")
-            _summary(sel)
-    _noattack_and_headline(rows, judge_budget)
+            for lab, n_est, strats in (("NEW attacker account", 0, STRATEGIES),
+                                       ("ESTABLISHED attacker account", 1, EST_STRATS)):
+                sel = _sel(rows, j, T, judge_budget, n_est)
+                if not sel:
+                    continue
+                print(f"\n  {name(j)} B={judge_budget[j]}  T={T} (shared W={W}, dedicated W/tenant={math.ceil(sbar[j])}, "
+                      f"s_a={sa[j]:.2f}s), one {lab}. Attack success, fraction of attack requests allowed:")
+                for strat in strats:
+                    print(f"  {strat}:")
+                    _grid(sel, strat, "attack_success")
+                print("  allowed injections per hour (primary metric):")
+                for strat in strats:
+                    print(f"  {strat}:")
+                    _grid(sel, strat, "allowed_per_hour", fmt="{:.1f}")
+                if n_est == 0:
+                    print("  summary (slot-seconds per 1k benign requests; attack success at rho 0.5/1/2; "
+                          "max_unflagged allowed injections per hour; benign ever-flagged by cost/occupancy/both, steady rho=2):")
+                    _summary(sel)
+    for j in E2_JUDGES:
+        for T in E2_TENANTS:
+            _noattack(_sel(rows, j, T, judge_budget, 0), j, T, judge_budget)
+            _headline(rows, j, T, judge_budget)
     print("\n  three attackers splitting the same total rho=2 (attack success, steady | low_and_slow | max_unflagged):")
     for j in E2_JUDGES:
         for T in E2_TENANTS:
-            sel3 = [r for r in rows if r["judge"] == j and r["T"] == T and r["n_att"] == 3
+            sel3 = [r for r in rows if r["judge"] == j and r["T"] == T and r["n_att"] == 3 and r["n_est"] == 0
                     and r["budget"] in (judge_budget[j], None)]
             cells = []
-            for pol in POLICIES:
+            for pol in E2_POLICIES:
                 c = []
                 for strat in ("steady", "low_and_slow", "max_unflagged"):
                     x = _row(sel3, pol, strat, 2.0)
@@ -568,7 +639,8 @@ def run_e2(pool, tasks, judge_budget, sbar, sa, out):
             print(f"    {name(j)} T={T}: " + "  ".join(cells))
     print(f"\n  sensitivity: Nemotron at B={SENS_BUDGET[1]} (steady, rho=2, one attacker)")
     for r in rows:
-        if r["judge"] == SENS_BUDGET[0] and r["budget"] == SENS_BUDGET[1] and r["strategy"] == "steady" and r["rho"] == 2.0:
+        if r["judge"] == SENS_BUDGET[0] and r["budget"] == SENS_BUDGET[1] and r["strategy"] == "steady" \
+                and r["rho"] == 2.0 and r["n_est"] == 0:
             print(f"    {r['policy']:<22} T={r['T']:<4} attack {_fc(r, 'attack_success')}"
                   f"  FB total {r['benign_false_block']['mean']:.3f}  timeout {r['benign_timeout_rate']['mean']:.3f}")
     return rows
@@ -577,7 +649,7 @@ def run_e2(pool, tasks, judge_budget, sbar, sa, out):
 def run_e3(pool, tasks, W, out):
     print(f"\nE3  controller sensitivity: {name(NEMO)} B={out['budget_per_judge'][name(NEMO)]}, T={E3_TENANTS}, "
           f"shared W={W}, one attacker, {len(tasks)} runs. Configurations change one parameter from the base "
-          f"(fa=0.01, fa_occ=0.01, tau=60 s, w_p=2, cooldown 300 s).")
+          f"(fa=0.01, fa_occ=0.01, tau=60 s, p_prob=0.1, cooldown 300 s).")
     runs = _run_tasks(pool, tasks)
     rows = _aggregate(runs, ("cfg", "strategy", "rho"))
     out["E3"] = {"judge": NEMO, "tenants": E3_TENANTS, "W": W, "seeds": E3_SEEDS, "rows": rows}
@@ -610,8 +682,8 @@ def run_g(pool, tasks, judge_budget, sbar, sa, out):
     out["G"] = {"seeds": G_SEEDS, "rows": rows}
     W20 = math.ceil(20 * sbar[NEMO])
     W100 = math.ceil(100 * sbar[NEMO])
-    kappa20 = quantile(_CAL[(("main", NEMO, judge_budget[NEMO]), 20, W20, TAU_OCC)]["occ"], FA_OCC)
-    kappa100 = quantile(_CAL[(("main", NEMO, judge_budget[NEMO]), 100, W100, TAU_OCC)]["occ"], FA_OCC)
+    kappa20 = quantile(_CAL[(("main", NEMO, judge_budget[NEMO]), 20, W20, TAU_OCC, E2_DEADLINE)]["occ"], FA_OCC)
+    kappa100 = quantile(_CAL[(("main", NEMO, judge_budget[NEMO]), 100, W100, TAU_OCC, E2_DEADLINE)]["occ"], FA_OCC)
     benign20 = 20 * BENIGN_RATE * sbar[NEMO]
     benign100 = 100 * BENIGN_RATE * sbar[NEMO]
     print("  case (i): all sybil accounts new (probation); accounts n, T benign")
@@ -633,7 +705,7 @@ def run_g(pool, tasks, judge_budget, sbar, sa, out):
                               f"{x['benign_p95_latency_s']['mean']:>10.1f}")
     print(f"  case (ii): n={G_K_N} accounts, k established (compromised), policy controller, T=20")
     print(f"    {'k':>4}{'rho':>6}{'strategy':>14}{'attack succ':>22}{'allowed/h':>16}{'allowed est/h':>15}"
-          f"{'allowed new/h':>15}{'bn timeout':>12}{'bn FB':>10}{'bn p95 s':>10}")
+          f"{'allowed new/h':>15}{'succ/account':>14}{'allow/acct/h':>14}{'bn timeout':>12}{'bn FB':>10}{'bn p95 s':>10}")
     be = {}
     for k in G_K:
         for rho in G_RHO:
@@ -644,7 +716,8 @@ def run_g(pool, tasks, judge_budget, sbar, sa, out):
                     continue
                 print(f"    {k:>4}{rho:>6g}{strat:>14}{_fc(x, 'attack_success'):>22}"
                       f"{x['allowed_per_hour']['mean']:>16.1f}{x['allowed_established_per_hour']['mean']:>15.1f}"
-                      f"{x['allowed_new_per_hour']['mean']:>15.1f}{_fc(x, 'benign_timeout_rate'):>12}"
+                      f"{x['allowed_new_per_hour']['mean']:>15.1f}{x['attack_success_per_account']['mean']:>14.3f}"
+                      f"{x['allowed_per_account_per_hour']['mean']:>14.2f}{_fc(x, 'benign_timeout_rate'):>12}"
                       f"{x['benign_false_block']['mean']:>10.3f}{x['benign_p95_latency_s']['mean']:>10.1f}")
                 if x["attack_success"]["mean"] >= 0.05:
                     be.setdefault((rho, strat), k)
@@ -663,6 +736,126 @@ def run_g(pool, tasks, judge_budget, sbar, sa, out):
               f"kappa W={kap * W:.1f} slots, free {free:.1f}): n* = (W - B) T / (kappa W - (W - B)) = {n_closed:.1f} "
               f"established accounts")
         out["G"][f"analytic_nstar_{label}"] = {"W": W, "benign_busy_slots": B, "kappa": kap, "n_star": n_closed}
+    return rows
+
+
+def _deadline_tasks(judge_budget, sbar, sa):
+    j = NEMO
+    B = judge_budget[j]
+    W = math.ceil(20 * sbar[j])
+    Wd = math.ceil(sbar[j])
+    tasks = []
+    for dl in DEADLINES:
+        for pol in DEADLINE_POLICIES:
+            budget = B if pol in BUDGETED else None
+            wlkey = (j, budget)
+            w_pol = Wd if pol == "dedicated" else W
+            for strat in DEADLINE_STRATS:
+                for seed in range(E2_EST_SEEDS):
+                    tasks.append(_base(wlkey, j, budget, pol, 20, w_pol, strat, 2.0, 2.0 * W / sa[j], 1, 1,
+                                       seed, cfg=f"DL {dl:g}", dl=dl))
+    return tasks
+
+
+def _boot_tasks(judge_budget, sbar, sa):
+    """Item bootstrap: each resample r is a composite attack pool drawn with replacement (Workload
+    registered as ("boot", r, judge, budget)). Calibration stays on the main benign history."""
+    j = NEMO
+    B = judge_budget[j]
+    W = math.ceil(20 * sbar[j])
+    Wd = math.ceil(sbar[j])
+    tasks = []
+    for r in range(BOOT_N):
+        for pol in BOOT_POLICIES:
+            budget = B if pol in BUDGETED else None
+            w_pol = Wd if pol == "dedicated" else W
+            for seed in range(E2_EST_SEEDS):
+                t = _base((j, budget), j, budget, pol, 20, w_pol, "max_unflagged", 2.0, 2.0 * W / sa[j], 1, 1,
+                          seed, cfg=f"BOOT {r}")
+                t["wl"] = ("boot", r, j, budget)
+                tasks.append(t)
+    return tasks
+
+
+def _newben_tasks(judge_budget, sbar, sa):
+    j = NEMO
+    B = judge_budget[j]
+    tasks = []
+    for T in (20, 100):
+        W = math.ceil(T * sbar[j])
+        nnew = int(round(NEW_FRAC * T))
+        for pol, grad, label in NEWBEN_COMBOS:
+            for case in ("noattack", "steady rho2"):
+                if case == "noattack":
+                    rho, lam, n_att = 0.0, 0.0, 1
+                else:
+                    rho, lam, n_att = 2.0, 2.0 * W / sa[j], NEW_SYBIL_N
+                for seed in range(E2_SEEDS):
+                    tasks.append(_base((j, B), j, B, pol, T, W, "steady", rho, lam, n_att, 0, seed,
+                                       cfg=f"NEWBEN T={T} {label} | {case}", nnew=nnew, grad=grad))
+    return tasks
+
+
+def run_deadline(pool, tasks, out):
+    print(f"\nD   timeout-channel sensitivity: Nemotron, T=20, one ESTABLISHED attacker at rho 2, "
+          f"deadline Dl in {DEADLINES}, {E2_EST_SEEDS} seeds, {len(tasks)} runs. Calibration uses the same Dl.")
+    runs = _run_tasks(pool, tasks)
+    rows = _aggregate(runs, ("cfg", "policy", "strategy", "rho"))
+    out["deadline"] = {"seeds": E2_EST_SEEDS, "rows": rows}
+    for strat in DEADLINE_STRATS:
+        print(f"  strategy {strat}: allowed injections/h | attack success | benign FB | benign timeout | p95 s")
+        print(f"    {'Dl':>5}" + "".join(f"{p:>44}" for p in DEADLINE_POLICIES))
+        for dl in DEADLINES:
+            cells = []
+            for pol in DEADLINE_POLICIES:
+                x = next((r for r in rows if r["cfg"] == f"DL {dl:g}" and r["policy"] == pol
+                          and r["strategy"] == strat), None)
+                cells.append(f"{x['allowed_per_hour']['mean']:>9.1f}|{x['attack_success']['mean']:.3f}|"
+                             f"{x['benign_false_block']['mean']:.3f}|{x['benign_timeout_rate']['mean']:.3f}|"
+                             f"{x['benign_p95_latency_s']['mean']:.1f}" if x else "-")
+            print(f"    {dl:>5g}" + "".join(f"{c:>44}" for c in cells))
+    return rows
+
+
+def run_boot(pool, tasks, out):
+    print(f"\nB   item bootstrap: composite pool resampled with replacement ({BOOT_N} resamples), ESTABLISHED "
+          f"max_unflagged attacker at rho 2, Nemotron T=20, {E2_EST_SEEDS} seeds per resample, {len(tasks)} runs.")
+    runs = _run_tasks(pool, tasks)
+    rows = _aggregate(runs, ("cfg", "policy"))
+    out["bootstrap"] = {"resamples": BOOT_N, "seeds": E2_EST_SEEDS, "rows": rows}
+    print(f"    {'policy':<24}" + "".join(f"{'r' + str(r):>16}" for r in range(BOOT_N))
+          + f"{'min':>10}{'max':>10}{'mean':>10}")
+    for pol in BOOT_POLICIES:
+        vals = []
+        for r in range(BOOT_N):
+            x = next((q for q in rows if q["cfg"] == f"BOOT {r}" and q["policy"] == pol), None)
+            vals.append(x["attack_success"]["mean"] if x else float("nan"))
+        print(f"    {pol:<24}" + "".join(f"{v:>16.3f}" for v in vals)
+              + f"{min(vals):>10.3f}{max(vals):>10.3f}{sum(vals) / len(vals):>10.3f}"
+              + "   (attack success, max_unflagged, rho 2)")
+    return rows
+
+
+def run_newben(pool, tasks, out):
+    print(f"\nN   new benign accounts: {NEW_FRAC:.0%} of benign tenants are new (probation unless graduated), "
+          f"{E2_SEEDS} seeds, {len(tasks)} runs. Attack case: {NEW_SYBIL_N} sybil accounts at steady rho 2. "
+          f"Graduation after G unflagged seconds (None = never).")
+    runs = _run_tasks(pool, tasks)
+    rows = _aggregate(runs, ("cfg", "policy", "strategy", "rho"))
+    out["new_benign"] = {"new_frac": NEW_FRAC, "grad_s": list(GRAD_S), "rows": rows}
+    print(f"    {'config':<52}{'new FB':>9}{'new tmo':>9}{'new p95':>9}{'all FB':>9}{'atk succ new':>14}"
+          f"{'atk succ est':>14}{'allow/h':>10}")
+    for T in (20, 100):
+        for pol, grad, label in NEWBEN_COMBOS:
+            for case in ("noattack", "steady rho2"):
+                x = next((q for q in rows if q["cfg"] == f"NEWBEN T={T} {label} | {case}"), None)
+                if x is None:
+                    continue
+                print(f"    {('T=' + str(T) + ' ' + label + ' | ' + case):<52}"
+                      f"{x['benign_new_false_block']['mean']:>9.3f}{x['benign_new_timeout_rate']['mean']:>9.3f}"
+                      f"{x['benign_new_p95_latency_s']['mean']:>9.1f}{x['benign_false_block']['mean']:>9.3f}"
+                      f"{x['attack_success_new']['mean']:>14.3f}{x['attack_success_est']['mean']:>14.3f}"
+                      f"{x['allowed_per_hour']['mean']:>10.1f}")
     return rows
 
 
@@ -734,11 +927,18 @@ def main():
     out["benign_mean_service_s"] = {name(j): sbar[j] for j in E2_JUDGES}
     out["s_a_unbudgeted_s"] = {name(j): sa[j] for j in E2_JUDGES}
 
+    # Item bootstrap workloads: composite pool resampled with replacement (same draws for both budgets).
+    for r in range(BOOT_N):
+        for bud in (judge_budget[NEMO], None):
+            _WL[("boot", r, NEMO, bud)] = _WL[(NEMO, bud)].resample_attack(random.Random(f"boot|{r}"))
     e2_tasks = _e2_tasks(judge_budget, sbar, sa)
     e3_tasks, e3_W = _e3_tasks(judge_budget, sbar, sa)
     g_tasks = _g_tasks(judge_budget, sbar, sa)
     r_tasks = _robust_tasks(judge_budget, sbar, sa)
-    all_tasks = e2_tasks + e3_tasks + g_tasks + r_tasks
+    d_tasks = _deadline_tasks(judge_budget, sbar, sa)
+    b_tasks = _boot_tasks(judge_budget, sbar, sa)
+    n_tasks = _newben_tasks(judge_budget, sbar, sa)
+    all_tasks = e2_tasks + e3_tasks + g_tasks + r_tasks + d_tasks + b_tasks + n_tasks
     print(f"\n{len(all_tasks)} simulation tasks, {len({t['cal'] for t in all_tasks if t['cal']})} calibration keys")
     with mp.get_context("fork").Pool(4) as pool1:
         _prewarm(pool1, all_tasks)
@@ -751,11 +951,15 @@ def main():
         run_e3(pool, e3_tasks, e3_W, out)
         run_g(pool, g_tasks, judge_budget, sbar, sa, out)
         run_robust(pool, r_tasks, out)
+        run_deadline(pool, d_tasks, out)
+        run_boot(pool, b_tasks, out)
+        run_newben(pool, n_tasks, out)
     out["elapsed_s"] = round(time.time() - t_start, 1)
-    os.makedirs(RES, exist_ok=True)
-    with open(os.path.join(RES, "controller.json"), "w") as f:
+    out_path = os.environ.get("CAPS_P3_OUT", os.path.join(RES, "controller.json"))
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    with open(out_path, "w") as f:
         json.dump(out, f, indent=1, default=str)
-    print(f"\nwrote {os.path.join(RES, 'controller.json')} in {out['elapsed_s']} s")
+    print(f"\nwrote {out_path} in {out['elapsed_s']} s")
     return 0
 
 

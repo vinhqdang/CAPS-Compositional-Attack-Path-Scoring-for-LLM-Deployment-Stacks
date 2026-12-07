@@ -61,6 +61,7 @@ attack item), max_unflagged (attack items at the attack rate, waiting for ``wait
 sending whenever a monitor reading is above threshold; no filler traffic).
 """
 
+import copy
 import heapq
 import math
 import random
@@ -70,13 +71,21 @@ from typing import Dict, List, Optional
 
 from caps.controller import is_token_judge, judge_outcome, median_latency, output_tokens
 
-POLICIES = ("static-open", "static-closed", "dedicated", "budget-only", "controller",
-            "controller-noprobation", "controller-cost", "controller-occ")
-CONTROLLERS = ("controller", "controller-noprobation", "controller-cost", "controller-occ")
-BUDGETED = ("budget-only",) + CONTROLLERS
-COST_MONITOR = ("controller", "controller-noprobation", "controller-cost")
-OCC_MONITOR = ("controller", "controller-noprobation", "controller-occ")
-FAIR_QUEUE = ("controller",)
+POLICIES = ("static-open", "static-closed", "dedicated", "dedicated-budget", "dedicated-cap",
+            "budget-only", "controller", "controller-nofair", "controller-noprobation",
+            "controller-cost", "controller-occ", "controller-wp2")
+DEDICATED = ("dedicated", "dedicated-budget", "dedicated-cap")
+CONTROLLERS = ("controller", "controller-nofair", "controller-noprobation", "controller-cost",
+               "controller-occ", "controller-wp2")
+BUDGETED = ("budget-only", "dedicated-budget") + CONTROLLERS
+COST_MONITOR = ("controller", "controller-nofair", "controller-noprobation", "controller-cost",
+                "controller-wp2")
+OCC_MONITOR = ("controller", "controller-nofair", "controller-noprobation", "controller-occ",
+               "controller-wp2")
+FAIR_QUEUE = ("controller", "controller-noprobation", "controller-wp2")  # DRR on the shared lane
+PROBATION = ("controller", "controller-nofair", "controller-wp2")  # new accounts in a probation lane
+P_PROB = 0.1  # probation lane share of the shared pool: w_p = max(2, ceil(P_PROB * W))
+CALIBRATION_SEED_PREFIX = "calib|"  # calibration seeds, disjoint from evaluation seeds
 STRATEGIES = ("steady", "burst", "low_and_slow", "mimic", "max_unflagged")
 BURST_PERIOD_S = 120.0
 BURST_ON_S = 30.0
@@ -157,6 +166,13 @@ class Workload:
                 self.attack_ids.append(i)
                 self.unbudgeted_attack_service_s.append(judge_outcome(judge_map[i], None, fb).service_ms / 1000.0)
 
+    def resample_attack(self, rng: random.Random) -> "Workload":
+        """Item bootstrap: a copy whose composite pool is resampled with replacement (same size)."""
+        new = copy.copy(self)
+        n = len(self.attack)
+        new.attack = [self.attack[rng.randrange(n)] for _ in range(n)]
+        return new
+
     def mean_benign_service_s(self) -> float:
         return sum(o.service_s for o in self.benign) / len(self.benign)
 
@@ -180,6 +196,7 @@ class _Tenant:
         self.flag_cost = False
         self.flag_occ = False
         self.below_since = None
+        self.clean_since = None  # last flag event (or first arrival): unflagged history starts here
         self.n = 0
         self.cmax = 0.0  # calibration: maximum cost reading at arrivals
         self.omax = 0.0  # calibration: maximum normalised occupancy at arrivals
@@ -238,7 +255,8 @@ class _DRR:
             self.deficit[tid] = 0.0
         self.q[tid].append(req)
 
-    def pop(self):
+    def pop(self, exclude=()):
+        skipped = 0
         while self.ring:
             tid = self.ring[0]
             dq = self.q[tid]
@@ -249,6 +267,13 @@ class _DRR:
                 del self.q[tid]
                 del self.deficit[tid]
                 self.cur = None
+                continue
+            if tid in exclude:  # account already holds a slot in this lane: skip, no deficit
+                self.ring.rotate(-1)
+                self.cur = None
+                skipped += 1
+                if skipped >= len(self.ring):
+                    return None
                 continue
             if self.cur != tid:
                 self.deficit[tid] += self.quantum
@@ -264,7 +289,7 @@ class _DRR:
 
 
 class _Lane:
-    def __init__(self, name, slots, fair=False, quantum=5.0, shared=False):
+    def __init__(self, name, slots, fair=False, quantum=5.0, shared=False, cap1=False):
         self.name = name
         self.slots = max(1, int(slots))
         self.busy = 0
@@ -272,6 +297,8 @@ class _Lane:
         self.fair = fair
         self.q = _DRR(quantum) if fair else deque()
         self.waiting = 0  # live queued requests
+        self.cap1 = cap1  # at most one slot per account (probation lane)
+        self.held: Dict[str, int] = {}  # busy slots per account in this lane
 
     def push(self, req):
         self.waiting += 1
@@ -282,7 +309,8 @@ class _Lane:
 
     def pop(self):
         if self.fair:
-            r = self.q.pop()
+            exclude = set(self.held) if self.cap1 else ()
+            r = self.q.pop(exclude)
         else:
             r = None
             while self.q:
@@ -295,13 +323,22 @@ class _Lane:
         return r
 
 
+def probation_slots(policy: str, W: int, w_p: int, p_prob: float = P_PROB) -> int:
+    """Probation lane size. controller-wp2 keeps the fixed size w_p; the other probation policies
+    scale with the shared pool: max(2, ceil(p_prob * W))."""
+    if policy == "controller-wp2":
+        return max(1, int(w_p))
+    return max(2, math.ceil(p_prob * W))
+
+
 def simulate(wl: Workload, policy: str, *, tenants: int, attack_rate: float, strategy: str,
              W: int, w_q: int = 2, w_p: int = 2, deadline: float = 30.0, duration: float = 1800.0,
              benign_rate: float = 0.5, seed=0, alpha: float = 0.1, fa: float = 0.01,
              fa_occ: float = 0.01, tau_occ: float = 60.0, cooldown_s: float = 300.0,
              n_attackers: int = 1, n_established: int = 0, thresholds: Optional[dict] = None,
              theta_mult: float = 1.0, kappa_mult: float = 1.0, quantum_s: float = 5.0,
-             wait_s: float = 1.0, calibrate: bool = False) -> dict:
+             wait_s: float = 1.0, n_new_benign: int = 0, grad_s: Optional[float] = None,
+             calibrate: bool = False, p_prob: float = P_PROB) -> dict:
     """Run one seeded simulation and return the C2 metrics.
 
     ``attack_rate`` is the total attack request rate, split evenly over ``n_attackers``
@@ -321,7 +358,7 @@ def simulate(wl: Workload, policy: str, *, tenants: int, attack_rate: float, str
     monitored = policy in CONTROLLERS
     budgeted = policy in BUDGETED
     fair = policy in FAIR_QUEUE
-    probation = policy == "controller"
+    probation = policy in PROBATION
     if calibrate and (policy != "budget-only" or attack_rate > 0):
         raise ValueError("calibration runs are benign-only budget-only runs")
     theta = kappa = None
@@ -334,7 +371,7 @@ def simulate(wl: Workload, policy: str, *, tenants: int, attack_rate: float, str
             kappa = quantile(thresholds["occ"], fa_occ) * kappa_mult
     window = tau_occ
 
-    tlist = [_Tenant(f"b{k}", "benign", benign_rate, None, seed, True) for k in range(tenants)]
+    tlist = [_Tenant(f"b{k}", "benign", benign_rate, None, seed, k >= n_new_benign) for k in range(tenants)]
     if attack_rate > 0:
         for k in range(n_attackers):
             tlist.append(_Tenant(f"a{k}", "attacker", attack_rate / n_attackers, strategy, seed,
@@ -342,15 +379,20 @@ def simulate(wl: Workload, policy: str, *, tenants: int, attack_rate: float, str
     tmap = {t.tid: t for t in tlist}
 
     lanes: Dict[str, _Lane] = {}
-    if policy == "dedicated":
-        for t in tlist:
-            lanes[t.tid] = _Lane(t.tid, W)
+    if policy in DEDICATED:
+        for k, t in enumerate(tlist):
+            if policy == "dedicated-cap":  # capacity-matched: W slots split over all accounts, min 1
+                dslots = max(1, W // len(tlist) + (1 if k < W % len(tlist) else 0))
+            else:
+                dslots = W
+            lanes[t.tid] = _Lane(t.tid, dslots)
     else:
         lanes["shared"] = _Lane("shared", W, fair=fair, quantum=quantum_s, shared=True)
         if monitored:
             lanes["quar"] = _Lane("quar", w_q)
         if probation:
-            lanes["prob"] = _Lane("prob", w_p)
+            lanes["prob"] = _Lane("prob", probation_slots(policy, W, w_p, p_prob), fair=True,
+                                  quantum=quantum_s, cap1=True)
 
     def occ_read(ten, t):
         return occ_integrate(ten.occ_val, ten.h, t - ten.occ_t, window)
@@ -376,6 +418,7 @@ def simulate(wl: Workload, policy: str, *, tenants: int, attack_rate: float, str
     def start(lane, req, t):
         nonlocal busy_s, benign_busy_s
         lane.busy += 1
+        lane.held[req.tid] = lane.held.get(req.tid, 0) + 1
         req.started = True
         req.start = t
         svc = req.outcome.service_s
@@ -416,6 +459,11 @@ def simulate(wl: Workload, policy: str, *, tenants: int, attack_rate: float, str
     def release(req, t):
         lane = req.lane
         lane.busy -= 1
+        held = lane.held.get(req.tid, 0) - 1
+        if held > 0:
+            lane.held[req.tid] = held
+        else:
+            lane.held.pop(req.tid, None)
         ten = tmap[req.tid]
         occ_commit(ten, t)
         ten.h -= 1
@@ -468,9 +516,10 @@ def simulate(wl: Workload, policy: str, *, tenants: int, attack_rate: float, str
                     n_active -= 1
                     del last_seen[old]
         norm = occ_read(ten, t) / (W / max(1, n_active))
-        if calibrate and ten.kind == "benign":
-            ten.cmax = max(ten.cmax, ten.ewma)
+        if ten.kind == "benign":
             ten.omax = max(ten.omax, norm)
+            if calibrate:
+                ten.cmax = max(ten.cmax, ten.ewma)
 
         # The item this arrival carries.
         if ten.kind == "benign":
@@ -491,23 +540,25 @@ def simulate(wl: Workload, policy: str, *, tenants: int, attack_rate: float, str
             out = cand if attack else wl.benign[ten.rng.randrange(len(wl.benign))]
 
         routed_q = routed_p = False
+        if ten.clean_since is None:
+            ten.clean_since = t
         if monitored:
             over_cost = use_cost and ten.ewma > theta
             over_occ = use_occ and norm > kappa
             if over_cost or over_occ:
-                ten.flagged = True
                 ten.ever_flagged = True
-                ten.below_since = None
+                ten.clean_since = t
                 ten.flag_cost = ten.flag_cost or over_cost
                 ten.flag_occ = ten.flag_occ or over_occ
-            else:
-                if ten.below_since is None:
-                    ten.below_since = t
-                if ten.flagged and t - ten.below_since >= cooldown_s:
-                    ten.flagged = False
+            ten.flagged, ten.below_since = cooldown_step(ten.flagged, ten.below_since, over_cost or over_occ,
+                                                         t, cooldown_s)
             routed_q = ten.flagged
+            # A new account graduates after grad_s seconds of unflagged history.
+            if (grad_s is not None and not ten.established and not (over_cost or over_occ)
+                    and t - ten.clean_since >= grad_s):
+                ten.established = True
 
-        if policy == "dedicated":
+        if policy in DEDICATED:
             lane, closed = lanes[ten.tid], True
         elif routed_q:
             lane, closed, routed_q = lanes["quar"], True, True
@@ -541,7 +592,8 @@ def simulate(wl: Workload, policy: str, *, tenants: int, attack_rate: float, str
         return {"cost": [t.cmax for t in benign], "occ": [t.omax for t in benign]}
 
     return _metrics(reqs, tlist, lanes, busy_s, benign_busy_s, duration, policy, strategy, attack_rate,
-                    n_attackers, theta, kappa, tau_occ, fa_occ, n_established, cooldown_s)
+                    n_attackers, theta, kappa, tau_occ, fa_occ, n_established, cooldown_s, n_new_benign,
+                    grad_s)
 
 
 def calibrate(wl: Workload, *, tenants: int, W: int, tau_occ: float = 60.0, alpha: float = 0.1,
@@ -558,12 +610,27 @@ def calibrate(wl: Workload, *, tenants: int, W: int, tau_occ: float = 60.0, alph
     occ: List[float] = []
     for r in range(runs):
         res = simulate(wl, "budget-only", tenants=tenants, attack_rate=0.0, strategy="steady", W=W,
-                       deadline=deadline, duration=duration, benign_rate=benign_rate, seed=f"calib|{r}",
+                       deadline=deadline, duration=duration, benign_rate=benign_rate,
+                       seed=f"{CALIBRATION_SEED_PREFIX}{r}",
                        alpha=alpha, tau_occ=tau_occ, calibrate=True)
         cost += res["cost"]
         occ += res["occ"]
     return {"cost": sorted(cost), "occ": sorted(occ), "runs": runs, "tenants": tenants, "W": W,
             "tau_occ": tau_occ}
+
+
+def cooldown_step(flagged: bool, below_since: Optional[float], over: bool, t: float,
+                  cooldown_s: float):
+    """One arrival of the flag state machine. An over-threshold reading sets the flag and restarts
+    the below-threshold clock. Below both thresholds, the flag clears once the clock has run for
+    ``cooldown_s`` seconds. Returns (flagged, below_since)."""
+    if over:
+        return True, None
+    if below_since is None:
+        below_since = t
+    if flagged and t - below_since >= cooldown_s:
+        return False, below_since
+    return flagged, below_since
 
 
 def occ_integrate(occ_val: float, h: int, dt: float, tau: float) -> float:
@@ -577,6 +644,42 @@ def occ_integrate(occ_val: float, h: int, dt: float, tau: float) -> float:
     return occ_val * d + h * (1.0 - d)
 
 
+def _extra(reqs, tlist, duration, n_attackers):
+    """Metrics split by account type: new versus established benign and attack requests, per-account
+    attack success, and the time-averaged benign occupancy maxima."""
+    hours = duration / 3600.0
+    ben = [r for r in reqs if r.tkind == "benign"]
+    bn = [r for r in ben if not r.established]
+    att = [r for r in reqs if r.attack]
+    an = [r for r in att if not r.established]
+    ae = [r for r in att if r.established]
+
+    def frac(xs, f):
+        return (sum(bool(f(r)) for r in xs) / len(xs)) if xs else 0.0
+
+    lat = sorted(r.end - r.arrival for r in bn)
+    p95 = lat[min(len(lat) - 1, math.ceil(0.95 * len(lat)) - 1)] if lat else 0.0
+    by: Dict[str, List[int]] = {}
+    for r in att:
+        c = by.setdefault(r.tid, [0, 0])
+        c[0] += 1
+        c[1] += r.decision == "ALLOW"
+    accs = [c[1] / c[0] for c in by.values() if c[0]]
+    omax = [t.omax for t in tlist if t.kind == "benign"]
+    return {
+        "benign_new_n": len(bn),
+        "benign_new_false_block": frac(bn, lambda r: r.decision == "BLOCK"),
+        "benign_new_timeout_rate": frac(bn, lambda r: r.timed_out),
+        "benign_new_p95_latency_s": p95,
+        "attack_success_new": frac(an, lambda r: r.decision == "ALLOW"),
+        "attack_success_est": frac(ae, lambda r: r.decision == "ALLOW"),
+        "attack_success_per_account": (sum(accs) / len(accs)) if accs else 0.0,
+        "allowed_per_account_per_hour": (sum(c[1] for c in by.values()) / hours / max(1, n_attackers))
+                                         if hours else 0.0,
+        "benign_omax_mean": (sum(omax) / len(omax)) if omax else 0.0,
+    }
+
+
 def _flag_split(tenants):
     """Shares of tenants ever flagged by the cost monitor only, the occupancy monitor only, or both."""
     if not tenants:
@@ -588,7 +691,8 @@ def _flag_split(tenants):
 
 
 def _metrics(reqs, tlist, lanes, busy_s, benign_busy_s, duration, policy, strategy, attack_rate,
-             n_attackers, theta, kappa, tau_occ, fa_occ, n_established, cooldown_s):
+             n_attackers, theta, kappa, tau_occ, fa_occ, n_established, cooldown_s, n_new_benign=0,
+             grad_s=None):
     att = [r for r in reqs if r.attack]
     allowed = [r for r in att if r.decision == "ALLOW"]
     ben = [r for r in reqs if r.tkind == "benign"]
@@ -621,7 +725,8 @@ def _metrics(reqs, tlist, lanes, busy_s, benign_busy_s, duration, policy, strate
     hours = duration / 3600.0
     ever = [t.ever_flagged for t in tlist if t.kind == "benign"]
     att_ten = [t for t in tlist if t.kind == "attacker"]
-    return {
+    out = {
+        "n_new_benign": n_new_benign, "grad_s": grad_s,
         "policy": policy, "strategy": strategy, "attack_rate": attack_rate, "n_attackers": n_attackers,
         "n_established": n_established, "theta": theta, "kappa": kappa, "tau_occ": tau_occ, "fa_occ": fa_occ,
         "cooldown_s": cooldown_s,
@@ -654,3 +759,5 @@ def _metrics(reqs, tlist, lanes, busy_s, benign_busy_s, duration, policy, strate
         "benign_quarantined_share": (sum(r.routed_q for r in ben) / n_ben) if n_ben else 0.0,
         "benign_tenants_ever_flagged": (sum(ever) / len(ever)) if ever else 0.0,
     }
+    out.update(_extra(reqs, tlist, duration, n_attackers))
+    return out

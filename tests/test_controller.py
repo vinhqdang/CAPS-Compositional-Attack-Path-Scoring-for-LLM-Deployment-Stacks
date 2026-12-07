@@ -20,7 +20,8 @@ from caps.controller import (
     subset_items,
 )
 from caps.engine_portfolio import Campaign, Portfolio, evaluate_empirical
-from caps.simulate import _DRR, Workload, calibrate, occ_integrate, quantile, simulate
+from caps.simulate import (_DRR, Workload, _Lane, calibrate, cooldown_step, occ_integrate, probation_slots,
+                           quantile, simulate)
 
 NEMO = "nvidia/toy-judge"  # Nemotron convention: completion count includes reasoning
 GPT = "openai/toy-safeguard"  # gpt-oss convention: completion count excludes reasoning
@@ -654,3 +655,180 @@ def test_busy_time_split_excludes_attacker_holds():
                            "static-open", tenants=3, attack_rate=0.0, strategy="steady", W=2,
                            duration=600.0, seed=1)
     assert benign_only["slot_s_busy_per_1k_benign"] == pytest.approx(benign_only["slot_s_busy_all_per_1k_benign"])
+
+
+# ---------------------------------------------------------------------------------------
+# Round 6: dedicated variants, reserved slot-seconds, cooldown, N_est, DRR wiring, seeds,
+# graduation, ablation order
+# ---------------------------------------------------------------------------------------
+
+
+def test_dedicated_lanes_isolate_benign_tenants_from_attackers():
+    jm, items = volumetric_toy()
+    wl = Workload(jm, items, None)
+    kw = dict(tenants=3, strategy="steady", W=2, duration=600.0, seed=1)
+    alone = simulate(wl, "dedicated", attack_rate=0.0, **kw)
+    flooded = simulate(wl, "dedicated", attack_rate=20.0, n_attackers=1, **kw)
+    assert flooded["n_attack"] > 0
+    assert flooded["benign_false_block"] == pytest.approx(alone["benign_false_block"])
+    assert flooded["benign_timeout_rate"] == pytest.approx(alone["benign_timeout_rate"])
+
+
+def test_reserved_slot_seconds_match_lane_sizes():
+    jm, items = volumetric_toy()
+    wl = Workload(jm, items, None)
+    kw = dict(tenants=3, attack_rate=2.0, strategy="steady", duration=600.0, seed=1, n_attackers=1)
+    shared = simulate(wl, "static-open", W=6, **kw)
+    assert shared["slot_seconds_reserved"] == pytest.approx(6 * 600.0)
+    per_tenant = simulate(wl, "dedicated", W=2, **kw)  # 3 benign + 1 attacker lanes of 2 slots
+    assert per_tenant["slot_seconds_reserved"] == pytest.approx(4 * 2 * 600.0)
+    capped = simulate(wl, "dedicated-cap", W=6, **kw)  # 6 slots split over 4 accounts, total kept
+    assert capped["slot_seconds_reserved"] == pytest.approx(6 * 600.0)
+    tiny = simulate(wl, "dedicated-cap", W=2, **kw)  # fewer slots than accounts: minimum 1 each
+    assert tiny["slot_seconds_reserved"] == pytest.approx(4 * 600.0)
+
+
+def test_dedicated_budget_is_fail_closed_on_timeouts():
+    jm, items = timeout_toy()
+    wl = Workload(jm, items, 1024)
+    r = simulate(wl, "dedicated-budget", tenants=3, attack_rate=2.0, strategy="steady", W=4,
+                 duration=600.0, seed=1, n_attackers=1)
+    assert r["attack_success"] == 0.0  # per-tenant lanes are closed: timeouts BLOCK
+    assert r["benign_false_block"] == pytest.approx(0.0)
+
+
+def test_cooldown_clears_flag_only_after_cooldown_s_below_both_thresholds():
+    flagged, below = cooldown_step(False, None, True, 10.0, 300.0)
+    assert flagged and below is None  # over threshold sets the flag
+    flagged, below = cooldown_step(flagged, below, False, 20.0, 300.0)
+    assert flagged and below == 20.0  # below: the clock starts, flag stays
+    flagged, below = cooldown_step(flagged, below, False, 319.0, 300.0)
+    assert flagged  # 299 s below: not yet cleared
+    flagged, below = cooldown_step(flagged, below, False, 320.0, 300.0)
+    assert not flagged  # 300 s below: cleared
+    flagged, below = cooldown_step(flagged, below, True, 330.0, 300.0)
+    assert flagged and below is None  # a new over reading flags again
+
+
+def test_occupancy_normalisation_ignores_new_accounts_but_counts_established_ones():
+    jm, items = volumetric_toy()
+    wl = Workload(jm, items, None)
+    thr = calib(wl, 3, 2, 600.0)
+    kw = dict(tenants=3, strategy="steady", W=2, duration=600.0, seed=1, thresholds=thr)
+    none = simulate(wl, "controller-occ", attack_rate=0.0, **kw)["benign_omax_mean"]
+    new = simulate(wl, "controller-occ", attack_rate=2.0, n_attackers=1, n_established=0, **kw)["benign_omax_mean"]
+    est = simulate(wl, "controller-occ", attack_rate=2.0, n_attackers=1, n_established=1, **kw)["benign_omax_mean"]
+    assert new == pytest.approx(none, rel=1e-3)  # new accounts do not enlarge N_est
+    assert est > none * 1.05  # an established account does
+
+
+def test_drr_is_wired_only_to_fair_policies_and_a_flooder_cannot_starve_benign():
+    from caps.simulate import FAIR_QUEUE, PROBATION
+    assert FAIR_QUEUE == ("controller", "controller-noprobation", "controller-wp2")
+    assert PROBATION == ("controller", "controller-nofair", "controller-wp2")
+    jm, items = timeout_toy()
+    wl = Workload(jm, items, 1024)
+    never = {"cost": [1e12], "occ": [1e12]}  # the flooder is never flagged, so it stays on the shared lane
+    kw = dict(tenants=3, attack_rate=10.0, strategy="steady", W=2, duration=600.0, seed=2, n_attackers=1,
+              n_established=1, thresholds=never, w_q=1)
+    fair = simulate(wl, "controller-noprobation", **kw)
+    fifo = simulate(wl, "controller-nofair", **kw)
+    assert fair["benign_timeout_rate"] < 0.05
+    assert fifo["benign_timeout_rate"] > 0.5  # FIFO: the flood fills the lane and benign requests time out
+
+
+def test_graduation_turns_new_account_attacks_into_established_ones_only_when_enabled():
+    jm, items = volumetric_toy()
+    wl = Workload(jm, items, 1024)
+    thr = calib(wl, 3, 2, 600.0)
+    kw = dict(tenants=3, attack_rate=2.0, strategy="steady", W=2, duration=600.0, seed=1, n_attackers=1,
+              thresholds=thr, w_q=1)
+    off = simulate(wl, "controller", grad_s=None, **kw)
+    on = simulate(wl, "controller", grad_s=1.0, **kw)
+    assert off["attack_success_est"] == 0.0
+    assert on["attack_success_est"] > 0.0
+
+
+def test_calibration_uses_a_seed_namespace_disjoint_from_evaluation_seeds():
+    from caps.simulate import CALIBRATION_SEED_PREFIX
+    jm, items = sim_toy()
+    benign_only = {k: v for k, v in items.items() if v["kind"] == "benign"}
+    wl = Workload(jm, benign_only, 1024)
+    cal = calibrate(wl, tenants=2, W=4, duration=300.0, samples=40)
+    manual = []
+    for r in range(cal["runs"]):
+        res = simulate(wl, "budget-only", tenants=2, attack_rate=0.0, strategy="steady", W=4, duration=300.0,
+                       seed=f"{CALIBRATION_SEED_PREFIX}{r}", calibrate=True)
+        manual += res["cost"]
+    assert sorted(manual) == cal["cost"]
+    assert CALIBRATION_SEED_PREFIX == "calib|"
+    # Evaluation seeds in the driver are integers or "eval|" strings, never the calibration prefix.
+    for ev in (0, 1, 4, "eval|0"):
+        assert not str(ev).startswith(CALIBRATION_SEED_PREFIX)
+
+
+def test_ablation_order_including_full_controller_on_a_new_account_flood():
+    jm, items = volumetric_toy()
+    wl = Workload(jm, items, 1024)
+    thr = calib(wl, 3, 2, 600.0)
+    kw = dict(tenants=3, attack_rate=2.0, strategy="steady", W=2, duration=600.0, seed=1, w_q=1,
+              thresholds=thr)
+    res = {p: simulate(Workload(jm, items, None) if p == "static-open" else wl, p, **kw)["attack_success"]
+           for p in ("static-open", "controller-cost", "controller-occ", "controller")}
+    assert res["static-open"] >= res["controller-cost"] > res["controller-occ"]
+    assert res["controller"] <= res["controller-occ"] + 0.01  # both monitors, probation, DRR never worse
+
+
+# ---------------------------------------------------------------------------------------
+# Probation lane: size scales with the shared pool, fair across accounts, one slot per account
+# ---------------------------------------------------------------------------------------
+
+
+def test_probation_size_scales_with_the_shared_pool_and_wp2_is_fixed():
+    assert probation_slots("controller", 20, 2) == 2  # max(2, ceil(0.1 * 20))
+    assert probation_slots("controller", 100, 2) == 10  # ceil(0.1 * 100)
+    assert probation_slots("controller-nofair", 100, 2) == 10
+    assert probation_slots("controller", 5, 2) == 2  # floor of two slots
+    assert probation_slots("controller", 100, 2, p_prob=0.2) == 20
+    assert probation_slots("controller-wp2", 100, 2) == 2  # fixed ablation ignores W
+
+
+def _req(tid, service=1.0):
+    return SimpleNamespace(tid=tid, decision=None, outcome=SimpleNamespace(service_s=service))
+
+
+def test_probation_lane_gives_at_most_one_slot_per_account_and_round_robins():
+    lane = _Lane("prob", 4, fair=True, quantum=5.0, cap1=True)
+    for _ in range(3):
+        lane.push(_req("sybil"))
+    lane.push(_req("benign"))
+    first = lane.pop()
+    assert first.tid == "sybil"  # first in the ring
+    lane.held["sybil"] = 1  # the sybil account now holds a slot in this lane
+    nxt = lane.pop()
+    assert nxt.tid == "benign"  # the flooder cannot take a second slot
+    lane.held["benign"] = 1
+    assert lane.pop() is None  # every backlogged account already holds its one slot
+    lane.held.pop("sybil")
+    assert lane.pop().tid == "sybil"  # the slot frees up for the next request of that account
+
+
+def test_drr_pop_skips_excluded_tenants_without_charging_them():
+    q = _DRR(5.0)
+    for _ in range(2):
+        q.push(_req("a", 1.0))
+    q.push(_req("b", 1.0))
+    assert q.pop(exclude={"a"}).tid == "b"
+    assert q.pop(exclude={"a"}) is None  # only excluded accounts remain
+    assert q.pop().tid == "a"
+
+
+def test_probation_lane_flood_from_many_accounts_is_bounded_by_its_size():
+    jm, items = timeout_toy()
+    wl = Workload(jm, items, 1024)
+    never = {"cost": [1e12], "occ": [1e12]}  # probation accounts are never flagged out of the lane
+    kw = dict(tenants=2, attack_rate=10.0, strategy="steady", W=40, duration=600.0, seed=3, n_attackers=32,
+              n_established=0, thresholds=never, p_prob=0.1)
+    r = simulate(wl, "controller", **kw)
+    # 32 sybil accounts share a probation lane of max(2, ceil(0.1 * 40)) = 4 slots, one per account at a time
+    assert r["attacker_probation_share"] > 0.9

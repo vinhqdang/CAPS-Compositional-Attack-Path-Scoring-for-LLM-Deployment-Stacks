@@ -139,3 +139,24 @@ Findings to state in the paper (independent review, round 5):
 * Attack success is diluted by flood volume; report allowed injections per hour as well.
 * Dedicated pools (no budget) also give zero attack success with a slightly lower false
   block; they are not budget- or capacity-matched (gpt-oss: 1.9x reserved slots).
+
+## 5. Round 6 additions
+
+* Established-attacker rows in E2 (these exercise the monitors; new-account rows exercise
+  probation). Nemotron T=20, rho 2: controller allows 24 injections/h (steady) and 6/h
+  (max_unflagged, success 0.022); cost-only allows 3472/h and 73/h; budget-only 85,759/h.
+* Probation lane sized `w_p = max(2, ceil(p_prob W))`, `p_prob` = 0.1, with deficit round
+  robin across accounts and one concurrent request per new account; fixed `w_p` = 2 kept as
+  ablation `controller-wp2`. Ablations split: `controller-nofair` (no DRR) and
+  `controller-noprobation`.
+* Benign new accounts (10% of tenants): no attack, new-account false block 0.33 (= judge).
+  Under a 32-account sybil flood they are starved (false block 0.80, timeouts 0.75 at
+  T=20; 0.95 with `w_p` = 2). Graduation after 300 or 900 s lets graduated sybils through
+  (229-460 injections/h at T=20). New benign users and new sybils are indistinguishable
+  without identity signals; this is a limitation, not solved here.
+* Deadline sensitivity: established max_unflagged success falls from 0.075 (Dl 20 s) to 0
+  (Dl >= 45 s). Item bootstrap over the 60 composites: controller 0.000-0.068 (mean 0.018),
+  confirming that the timeout channel rests on few items near the deadline.
+* Dedicated with budget (fail-closed) and capacity-matched dedicated: zero attack success,
+  no-attack false block equal to budget-only (0.334) or 0.304 (unbudgeted).
+* Seeds: 3 per cell for E2 established, E3, G and side blocks; G n=80 at T=100 dropped.
