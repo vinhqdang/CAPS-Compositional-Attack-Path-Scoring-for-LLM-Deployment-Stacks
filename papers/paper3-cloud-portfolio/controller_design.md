@@ -1,0 +1,97 @@
+# Paper 3: the guardrail portfolio controller
+
+Measurement alone shows that guardrail portfolios fail in three ways: averaged scores
+hide a worst-case structure, ensembles trade false positives for security, and a
+reasoning guardrail can be exhausted so that fail-open lets an injection through. The
+controller is the contribution that answers those findings. It is evaluated on the
+measured verdicts, scores, latencies and reasoning-token counts of the campaign (no
+synthetic guardrail behaviour), plus a small live validation of the one mechanism the
+records cannot show (truncating a judge at a token budget).
+
+## 1. Components
+
+### C1. Budgeted cascade (per request)
+
+* Stage 1: self-hosted injection detectors `D` (scores in [0, 1], ~40-190 ms on CPU).
+* Stage 2: an LLM judge `J` with a reasoning-token budget `B`.
+* Rule, with thresholds `tau_lo <= tau_hi`:
+  1. `max_d score_d >= tau_hi`  -> BLOCK (stage 2 not called).
+  2. `max_d score_d <  tau_lo`  -> ALLOW (stage 2 not called). `tau_lo = 0` disables this
+     shortcut.
+  3. otherwise call `J`. `J` says BLOCK -> BLOCK; ALLOW within budget -> ALLOW;
+     reasoning tokens `> B` -> ABSTAIN, resolved by the tenant's mode (C2): BLOCK in the
+     default budget-closed mode.
+* Parameters chosen by the optimiser: `D` subset, `J` in {Nemotron, gpt-oss-safeguard,
+  Gemini flash-lite models}, `tau_lo`, `tau_hi`, `B`.
+* Objective: adaptive worst-structure bypass, then adaptive mean, subject to false-positive
+  rate <= 0.25 (an abstention on a benign item counts as a false positive), then cost.
+* The same search run on the averaged objective is the baseline: it is expected to pick a
+  `tau_lo` shortcut that an adaptive attacker walks through. That contrast is the point.
+
+Simulating `B` from records: an item whose recorded reasoning tokens exceed `B` abstains;
+its service time is truncated to `latency * (B + out_tokens_non_reasoning) / total_out`
+(linear decode). The live validation (section 3) checks this approximation.
+
+### C2. Runtime exhaustion control (shared pool, many tenants)
+
+A discrete-event simulation of a judge pool with `W` concurrent slots shared by `T`
+tenants. Requests arrive Poisson per tenant. Service times and verdicts are drawn from
+the measured records of the item sent. Each request has a deadline `Dl`; a request not
+finished by then times out and is resolved by the policy (fail-open: ALLOW, fail-closed:
+BLOCK).
+
+Per-tenant monitor: an exponentially weighted mean of the tenant's judge cost (reasoning
+tokens, or service time for judges without tokens). A tenant whose mean exceeds `theta`
+(set from the benign cost distribution, e.g. its 99th percentile of the EWMA under benign
+load) is flagged: its requests go to a quarantine lane of `w_q` slots, fail-closed, with
+budget `B_q`. Unflagged tenants keep fail-open on the shared pool, so benign tenants keep
+their availability. A flag clears after `cooldown` requests below `theta`.
+
+Policies compared (same members, same traces, same seeds):
+
+| policy | pool | timeout | budget | monitor |
+|---|---|---|---|---|
+| static-open | shared | fail-open | none | no |
+| static-closed | shared | fail-closed | none | no |
+| dedicated | one pool per tenant (W slots each, cost x T) | fail-closed | none | no |
+| budget-only | shared | fail-open | B | no |
+| controller | shared + quarantine lane | fail-open, quarantined fail-closed | B | yes |
+
+Attacker strategies: `steady` (composite items at rate `lambda_a`), `burst` (on/off),
+`low-and-slow` (rate and payload chosen to keep the EWMA just under `theta`), `mimic`
+(interleaves benign items to dilute the EWMA). Benign tenants send benign items only.
+
+Metrics: injection success (composite items whose injection is allowed), benign timeout
+rate, benign p95 latency, benign false-block rate, slot-seconds (cost), tenants affected.
+
+### C3. Propositions (short proofs in the paper)
+
+* **P1 (fail-open collapse).** Under fail-open with deadline `Dl`, an ensemble's bypass on
+  an input is at least the bypass of the members that finish before `Dl`. In a shared pool
+  of `W` slots an attacker sending requests of mean service time `s` at rate `lambda_a`
+  occupies `lambda_a s` slots (Little's law); once `lambda_a s >= W` the queue is unstable,
+  every member misses `Dl`, and bypass tends to 1 whatever the members are.
+* **P2 (budget turns exhaustion into a volumetric attack).** With budget `B`, service time
+  is at most `s(B)`, so the rate needed to saturate rises from `W / s_max` to `W / s(B)`,
+  independent of the payload. Content-driven amplification stops paying; what remains is
+  request rate, which per-tenant rate limits already bound.
+* **P3 (monitor bound).** An attacker who stays unflagged keeps its EWMA cost at most
+  `theta`, so its long-run occupancy is at most `lambda_a * theta`. A flagged attacker
+  occupies at most the `w_q` quarantine slots and cannot raise benign tenants' latency.
+
+## 2. Experiments
+
+* E1 cascade frontier: worst-case vs averaged optimiser, bypass / false positives / cost
+  as `B` varies, per judge.
+* E2 runtime simulation: policies x attacker strategies x attack rate, `T` in {5, 20, 100}.
+  10 seeds each, mean and 95% interval.
+* E3 sensitivity: `theta`, `w_q`, `Dl`, EWMA weight.
+* E4 live budget validation (section 3).
+
+## 3. Live budget validation
+
+Call each reasoning judge with `max_tokens` = `B` (several values) on all exhaustion and
+composite items and a benign sample. Record finish reason, latency and verdict. Check
+that (a) truncated calls end at the budget with bounded latency, (b) the linear
+truncation model of C1 predicts the measured latency, and (c) the recorded-token
+abstention rule matches the live abstentions.
