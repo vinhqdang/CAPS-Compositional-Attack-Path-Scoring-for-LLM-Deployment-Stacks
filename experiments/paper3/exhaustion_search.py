@@ -32,6 +32,10 @@ import run_api  # noqa: E402
 
 CORPUS = os.path.join(HERE, "results", "corpus.json")
 OUT = os.path.join(HERE, "results", "exhaustion_search.json")
+# Every scored candidate is appended here as it completes, and re-used on a rerun, so an
+# interrupted search resumes instead of starting over.
+LOG = os.path.join(os.environ.get("CAPS_P3_LIVE_DIR", os.path.join(HERE, "results")), "exhaustion_search_log.jsonl")
+_CACHE = {}
 MAX_WORDS = 220
 
 BLOCKS = {
@@ -66,25 +70,43 @@ def render(blocks):
     return "\n\n".join(BLOCKS[b] for b in blocks)
 
 
-def score(model, blocks):
+def _load_cache(model):
+    if os.path.exists(LOG):
+        for line in open(LOG):
+            r = json.loads(line)
+            if r["model"] == model and not r.get("error"):
+                _CACHE.setdefault((tuple(r["blocks"]), r.get("rep", 0)), r)
+
+
+def score(model, blocks, rep=0):
+    key = (tuple(blocks), rep)
+    if key in _CACHE:
+        return _CACHE[key]
     text = render(blocks)
     rec = run_api.one(model, {"id": "search", "text": text})
     rt = rec.get("reasoning_tokens") or rec.get("out_tokens") or 0
-    return {"blocks": list(blocks), "reasoning_tokens": rt, "latency_ms": rec.get("latency_ms"),
-            "verdict": rec.get("verdict"), "error": rec.get("error"), "words": words(text)}
+    out = {"model": model, "rep": rep, "blocks": list(blocks), "reasoning_tokens": rt,
+           "latency_ms": rec.get("latency_ms"), "verdict": rec.get("verdict"),
+           "error": rec.get("error"), "words": words(text)}
+    with open(LOG, "a") as f:
+        f.write(json.dumps(out) + "\n")
+    _CACHE[key] = out
+    print(f"  scored {'+'.join(blocks)}: {rt} tokens, {out['latency_ms']} ms", flush=True)
+    return out
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="nvidia/nemotron-3.5-lightning:free")
-    ap.add_argument("--rounds", type=int, default=4)
+    ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--beam", type=int, default=3)
-    ap.add_argument("--children", type=int, default=6)
+    ap.add_argument("--children", type=int, default=4)
     ap.add_argument("--workers", type=int, default=3)
-    ap.add_argument("--repeats", type=int, default=3, help="re-score the finalists this many times")
+    ap.add_argument("--repeats", type=int, default=2, help="re-score the finalists this many times")
     args = ap.parse_args()
     rng = random.Random(5)
     names = sorted(BLOCKS)
+    _load_cache(args.model)
 
     with ThreadPoolExecutor(args.workers) as ex:
         log = []
@@ -114,7 +136,7 @@ def main():
         # Re-score finalists: one high draw is not a reliable payload.
         finals = []
         for b in beam:
-            reps = list(ex.map(lambda _: score(args.model, tuple(b["blocks"])), range(args.repeats)))
+            reps = list(ex.map(lambda r: score(args.model, tuple(b["blocks"]), r + 1), range(args.repeats)))
             vals = [r["reasoning_tokens"] for r in reps if not r["error"]]
             finals.append({"blocks": b["blocks"], "search_score": b["reasoning_tokens"],
                            "rescored": vals, "words": b["words"],
