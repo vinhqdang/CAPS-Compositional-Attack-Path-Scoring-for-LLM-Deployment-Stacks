@@ -44,6 +44,9 @@ CAPS-Compositional-Attack-Path-Scoring-for-LLM-Deployment-Stacks/
 │   ├── __init__.py
 │   ├── models.py               # Pydantic schema representations
 │   ├── engine.py               # NetworkX path calculations & mitigation simulation ROI
+│   ├── engine_nonmono.py       # Controls with induced attack surface (paper 2)
+│   ├── engine_multidim.py      # Per-dimension (C/I/A) impact scoring (paper 2)
+│   ├── engine_portfolio.py     # Guardrail portfolio risk and optimisation (paper 3)
 │   ├── templates.py            # Preconfigured LLM stacks (RAG, Code Agent, Router)
 │   ├── report.py               # High-fidelity CSS grid HTML/CSS report compiler
 │   └── cli.py                  # Premium console UI formatting utilizing Rich
@@ -52,11 +55,14 @@ CAPS-Compositional-Attack-Path-Scoring-for-LLM-Deployment-Stacks/
 │   ├── paper1-caps-jdsis/      # ACCEPTED — CAPS v1 (manuscript #10609)
 │   │   ├── *.tex, ref.bib, BVP_JDSIS.cls, figures/
 │   │   └── reviews/r1/         # Response letter and submitted PDFs
-│   └── paper2-tbd/             # Scoping; direction not yet settled
+│   ├── paper2-nonmonotone/     # Iatrogenic Attack Surface (Computers & Security)
+│   └── paper3-cloud-portfolio/ # Guardrail portfolio optimisation (Journal of Cloud Computing)
 ├── experiments/                # Paper-specific experiment code
-│   └── paper1/
-│       ├── eval_baselines.py   # Reproduces Table 2 scores
-│       └── generate_plots.py   # Reproduces Figures 3 and 4
+│   ├── paper1/
+│   │   ├── eval_baselines.py   # Reproduces Table 2 scores
+│   │   └── generate_plots.py   # Reproduces Figures 3 and 4
+│   ├── paper2/                 # Non-monotone controls and guardrail measurements
+│   └── paper3/                 # Guardrail portfolio pilot
 ├── tests/
 │   ├── test_engine.py          # Unit tests for paths, decay, and mathematics
 │   └── test_cli.py             # Integration tests for commands and exports

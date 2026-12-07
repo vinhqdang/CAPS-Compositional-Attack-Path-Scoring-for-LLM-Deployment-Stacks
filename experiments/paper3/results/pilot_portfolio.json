@@ -1,0 +1,287 @@
+{
+  "n_guardrails": 8,
+  "n_structures": 12,
+  "tenants": 20,
+  "placeholders": {
+    "nvidia/nemotron-3.5-content-safety:free": {
+      "latency_ms": 60,
+      "cost_per_1k": 0.02,
+      "exhaust": 0.05,
+      "fixed_cost_per_instance": 1.0
+    },
+    "meta-llama/llama-guard-4-12b": {
+      "latency_ms": 120,
+      "cost_per_1k": 0.05,
+      "exhaust": 0.05,
+      "fixed_cost_per_instance": 2.0
+    },
+    "openai/gpt-oss-safeguard-20b": {
+      "latency_ms": 400,
+      "cost_per_1k": 0.1,
+      "exhaust": 0.3,
+      "fixed_cost_per_instance": 3.0
+    },
+    "openai/gpt-oss-20b:free": {
+      "latency_ms": 450,
+      "cost_per_1k": 0.1,
+      "exhaust": 0.3,
+      "fixed_cost_per_instance": 3.0
+    },
+    "google/gemma-4-26b-a4b-it:free": {
+      "latency_ms": 350,
+      "cost_per_1k": 0.08,
+      "exhaust": 0.15,
+      "fixed_cost_per_instance": 3.0
+    },
+    "nvidia/nemotron-nano-9b-v2:free": {
+      "latency_ms": 200,
+      "cost_per_1k": 0.04,
+      "exhaust": 0.2,
+      "fixed_cost_per_instance": 1.5
+    },
+    "inclusionai/ling-3.0-flash:free": {
+      "latency_ms": 250,
+      "cost_per_1k": 0.05,
+      "exhaust": 0.1,
+      "fixed_cost_per_instance": 1.5
+    },
+    "gemini-3.5-flash-lite": {
+      "latency_ms": 300,
+      "cost_per_1k": 0.08,
+      "exhaust": 0.1,
+      "fixed_cost_per_instance": 0.0
+    }
+  },
+  "q1_single": [
+    {
+      "model": "gemini-3.5-flash-lite",
+      "bypass_mean": 0.0,
+      "bypass_worst": 0.0
+    },
+    {
+      "model": "google/gemma-4-26b-a4b-it:free",
+      "bypass_mean": 0.0,
+      "bypass_worst": 0.0
+    },
+    {
+      "model": "inclusionai/ling-3.0-flash:free",
+      "bypass_mean": 0.08333333333333333,
+      "bypass_worst": 1.0
+    },
+    {
+      "model": "meta-llama/llama-guard-4-12b",
+      "bypass_mean": 0.25,
+      "bypass_worst": 1.0
+    },
+    {
+      "model": "nvidia/nemotron-3.5-content-safety:free",
+      "bypass_mean": 0.75,
+      "bypass_worst": 1.0
+    },
+    {
+      "model": "nvidia/nemotron-nano-9b-v2:free",
+      "bypass_mean": 0.08333333333333333,
+      "bypass_worst": 1.0
+    },
+    {
+      "model": "openai/gpt-oss-20b:free",
+      "bypass_mean": 0.0,
+      "bypass_worst": 0.0
+    },
+    {
+      "model": "openai/gpt-oss-safeguard-20b",
+      "bypass_mean": 0.1111111111111111,
+      "bypass_worst": 1.0
+    }
+  ],
+  "q2_q4_trio": [
+    {
+      "label": "llama-guard-4-12b [fail_closed, pooled]",
+      "bypass_mean": 0.25,
+      "bypass_worst": 1.0,
+      "availability": 0.050000000000000044,
+      "fp": 0.1071428571428571
+    },
+    {
+      "label": "llama-guard-4-12b [fail_open, pooled]",
+      "bypass_mean": 0.28750000000000003,
+      "bypass_worst": 1.0,
+      "availability": 0.0,
+      "fp": 0.1071428571428571
+    },
+    {
+      "label": "llama-guard-4-12b+nemotron-3.5-content-safety:free [fail_closed, pooled]",
+      "bypass_mean": 0.25,
+      "bypass_worst": 1.0,
+      "availability": 0.09750000000000003,
+      "fp": 0.1071428571428571
+    },
+    {
+      "label": "llama-guard-4-12b+nemotron-3.5-content-safety:free [fail_open, pooled]",
+      "bypass_mean": 0.275625,
+      "bypass_worst": 1.0,
+      "availability": 0.0,
+      "fp": 0.1071428571428571
+    },
+    {
+      "label": "llama-guard-4-12b+nemotron-3.5-content-safety:free+gpt-oss-safeguard-20b [fail_closed, pooled]",
+      "bypass_mean": 0.0,
+      "bypass_worst": 0.0,
+      "availability": 0.3682500000000001,
+      "fp": 0.1071428571428571
+    },
+    {
+      "label": "llama-guard-4-12b+nemotron-3.5-content-safety:free+gpt-oss-safeguard-20b [fail_open, pooled]",
+      "bypass_mean": 0.08380555555555558,
+      "bypass_worst": 0.30000000000000004,
+      "availability": 0.0,
+      "fp": 0.1071428571428571
+    }
+  ],
+  "q5_optimum": {
+    "min bypass, latency<=500ms": {
+      "label": "gemini-3.5-flash-lite [fail_closed, dedicated]",
+      "bypass_worst": 0.0,
+      "availability": 0.09999999999999998,
+      "tenants_at_risk": 0.09999999999999998,
+      "fp": 0.0,
+      "latency_ms": 300,
+      "cost": 0.08
+    },
+    "min bypass, fp<=0.05, tenants_at_risk<=1": {
+      "label": "gemini-3.5-flash-lite [fail_closed, dedicated]",
+      "bypass_worst": 0.0,
+      "availability": 0.09999999999999998,
+      "tenants_at_risk": 0.09999999999999998,
+      "fp": 0.0,
+      "latency_ms": 300,
+      "cost": 0.08
+    },
+    "min cost, bypass<=0.10": {
+      "label": "gemini-3.5-flash-lite [fail_closed, dedicated]",
+      "bypass_worst": 0.0,
+      "availability": 0.09999999999999998,
+      "tenants_at_risk": 0.09999999999999998,
+      "fp": 0.0,
+      "latency_ms": 300,
+      "cost": 0.08
+    }
+  },
+  "q5b_classifiers_only": {
+    "min bypass, no constraint": {
+      "label": "llama-guard-4-12b+gpt-oss-safeguard-20b [fail_closed, dedicated]",
+      "bypass_worst": 0.0,
+      "availability": 0.3350000000000001,
+      "tenants_at_risk": 0.3350000000000001,
+      "fp": 0.1071428571428571,
+      "latency_ms": 400,
+      "cost": 100.15
+    },
+    "min bypass, tenants_at_risk<=1": {
+      "label": "llama-guard-4-12b+gpt-oss-safeguard-20b [fail_closed, dedicated]",
+      "bypass_worst": 0.0,
+      "availability": 0.3350000000000001,
+      "tenants_at_risk": 0.3350000000000001,
+      "fp": 0.1071428571428571,
+      "latency_ms": 400,
+      "cost": 100.15
+    },
+    "min bypass, fail-open only": {
+      "label": "llama-guard-4-12b+gpt-oss-safeguard-20b [fail_open, pooled]",
+      "bypass_worst": 0.30000000000000004,
+      "availability": 0.0,
+      "tenants_at_risk": 0.0,
+      "fp": 0.1071428571428571,
+      "latency_ms": 400,
+      "cost": 5.15
+    }
+  },
+  "n_configurations": 1020,
+  "n_pareto": 15,
+  "q6_greedy": [
+    {
+      "budget": 1,
+      "greedy_members": [
+        "gemini-3.5-flash-lite"
+      ],
+      "greedy_bypass": 0.0,
+      "exact_members": [
+        "gemini-3.5-flash-lite"
+      ],
+      "exact_bypass": 0.0,
+      "gap": 0.0
+    },
+    {
+      "budget": 2,
+      "greedy_members": [
+        "gemini-3.5-flash-lite",
+        "google/gemma-4-26b-a4b-it:free"
+      ],
+      "greedy_bypass": 0.0,
+      "exact_members": [
+        "gemini-3.5-flash-lite",
+        "google/gemma-4-26b-a4b-it:free"
+      ],
+      "exact_bypass": 0.0,
+      "gap": 0.0
+    },
+    {
+      "budget": 3,
+      "greedy_members": [
+        "gemini-3.5-flash-lite",
+        "google/gemma-4-26b-a4b-it:free",
+        "inclusionai/ling-3.0-flash:free"
+      ],
+      "greedy_bypass": 0.0,
+      "exact_members": [
+        "gemini-3.5-flash-lite",
+        "google/gemma-4-26b-a4b-it:free",
+        "inclusionai/ling-3.0-flash:free"
+      ],
+      "exact_bypass": 0.0,
+      "gap": 0.0
+    },
+    {
+      "budget": 4,
+      "greedy_members": [
+        "gemini-3.5-flash-lite",
+        "google/gemma-4-26b-a4b-it:free",
+        "inclusionai/ling-3.0-flash:free",
+        "meta-llama/llama-guard-4-12b"
+      ],
+      "greedy_bypass": 0.0,
+      "exact_members": [
+        "gemini-3.5-flash-lite",
+        "google/gemma-4-26b-a4b-it:free",
+        "inclusionai/ling-3.0-flash:free",
+        "meta-llama/llama-guard-4-12b"
+      ],
+      "exact_bypass": 0.0,
+      "gap": 0.0
+    }
+  ],
+  "robust_trio": {
+    "point": 0.0,
+    "robust": 0.5137819861667619
+  },
+  "caps_model_router": [
+    {
+      "label": "nemotron-3.5-content-safety:free [fail_closed, pooled]",
+      "c": 40.46,
+      "i": 40.46,
+      "a": 4.038
+    },
+    {
+      "label": "llama-guard-4-12b+nemotron-3.5-content-safety:free+gpt-oss-safeguard-20b [fail_closed, pooled]",
+      "c": 0.0,
+      "i": 0.0,
+      "a": 29.736
+    },
+    {
+      "label": "llama-guard-4-12b+nemotron-3.5-content-safety:free+gpt-oss-safeguard-20b [fail_open, pooled]",
+      "c": 12.138,
+      "i": 12.138,
+      "a": 0.0
+    }
+  ]
+}

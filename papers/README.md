@@ -34,6 +34,7 @@ Rules that keep the papers from interfering with each other:
 |----|--------|-------|-------|
 | [`paper1-caps-jdsis`](paper1-caps-jdsis/) | **Accepted** | BVP / JDSIS | CAPS v1. Do not change its numbers. |
 | [`paper2-nonmonotone`](paper2-nonmonotone/) | Core result demonstrated | Computers & Security (subscription track) | Iatrogenic Attack Surface. Code in `caps/engine_nonmono.py`. |
+| [`paper3-cloud-portfolio`](paper3-cloud-portfolio/) | Planned, pilot run | Journal of Cloud Computing, collection *Intelligent Cloud Platforms* (deadline 30 Sep 2027) | Guardrail portfolio optimisation for multi-tenant cloud LLM platforms. Code in `caps/engine_portfolio.py`. |
 
 ## Reproducing paper 1's numbers
 
