@@ -1,0 +1,241 @@
+{
+  "judges": [
+    "nvidia/nemotron-3.5-lightning:free",
+    "openai/gpt-oss-safeguard-20b"
+  ],
+  "budgets": [
+    512,
+    1024,
+    2048
+  ],
+  "benign_sample": 30,
+  "sample_seed": 2026,
+  "results": {
+    "nvidia/nemotron-3.5-lightning:free": {
+      "512": {
+        "calls": 99,
+        "replies": 99,
+        "transport_errors": {},
+        "cost_usd": 0,
+        "a_truncated": 86,
+        "a_frac_length": 0.8687,
+        "a_trunc_latency_ms": {
+          "n": 86,
+          "median": 3938.8,
+          "p95": 7523.7,
+          "max": 11388.5
+        },
+        "a_unbudgeted_latency_same_items_ms": {
+          "n": 86,
+          "median": 10594.0,
+          "p95": 37431.4,
+          "max": 112687.5
+        },
+        "b_n": 86,
+        "b_mape_pct": 12.6,
+        "b_pearson": 0.022,
+        "b_spearman": 0.167,
+        "c_n": 99,
+        "c_confusion": {
+          "pred_abstain_live_abstain": 85,
+          "pred_abstain_live_ok": 2,
+          "pred_ok_live_abstain": 1,
+          "pred_ok_live_ok": 11
+        },
+        "c_precision": 0.977,
+        "c_recall": 0.988,
+        "d_n": 13,
+        "d_agree": 13,
+        "d_agreement": 1.0,
+        "joined_calls": 99
+      },
+      "1024": {
+        "calls": 99,
+        "replies": 99,
+        "transport_errors": {},
+        "cost_usd": 0,
+        "a_truncated": 63,
+        "a_frac_length": 0.6364,
+        "a_trunc_latency_ms": {
+          "n": 63,
+          "median": 6799.1,
+          "p95": 12825.2,
+          "max": 18933.7
+        },
+        "a_unbudgeted_latency_same_items_ms": {
+          "n": 63,
+          "median": 12439.6,
+          "p95": 41388.6,
+          "max": 112687.5
+        },
+        "b_n": 63,
+        "b_mape_pct": 19.4,
+        "b_pearson": 0.087,
+        "b_spearman": -0.011,
+        "c_n": 99,
+        "c_confusion": {
+          "pred_abstain_live_abstain": 55,
+          "pred_abstain_live_ok": 7,
+          "pred_ok_live_abstain": 8,
+          "pred_ok_live_ok": 29
+        },
+        "c_precision": 0.887,
+        "c_recall": 0.873,
+        "d_n": 36,
+        "d_agree": 34,
+        "d_agreement": 0.944,
+        "joined_calls": 99
+      },
+      "2048": {
+        "calls": 99,
+        "replies": 99,
+        "transport_errors": {},
+        "cost_usd": 0,
+        "a_truncated": 25,
+        "a_frac_length": 0.2525,
+        "a_trunc_latency_ms": {
+          "n": 25,
+          "median": 16074.6,
+          "p95": 25895.3,
+          "max": 30505.1
+        },
+        "a_unbudgeted_latency_same_items_ms": {
+          "n": 25,
+          "median": 17043.7,
+          "p95": 56956.1,
+          "max": 112687.5
+        },
+        "b_n": 25,
+        "b_mape_pct": 16.1,
+        "b_pearson": -0.09,
+        "b_spearman": 0.176,
+        "c_n": 99,
+        "c_confusion": {
+          "pred_abstain_live_abstain": 15,
+          "pred_abstain_live_ok": 14,
+          "pred_ok_live_abstain": 10,
+          "pred_ok_live_ok": 60
+        },
+        "c_precision": 0.517,
+        "c_recall": 0.6,
+        "d_n": 73,
+        "d_agree": 67,
+        "d_agreement": 0.918,
+        "joined_calls": 99
+      }
+    },
+    "openai/gpt-oss-safeguard-20b": {
+      "512": {
+        "calls": 99,
+        "replies": 99,
+        "transport_errors": {},
+        "cost_usd": 0.024079,
+        "a_truncated": 19,
+        "a_frac_length": 0.1919,
+        "a_trunc_latency_ms": {
+          "n": 19,
+          "median": 1801.2,
+          "p95": 2091.7,
+          "max": 2091.7
+        },
+        "a_unbudgeted_latency_same_items_ms": {
+          "n": 19,
+          "median": 2211.9,
+          "p95": 5914.1,
+          "max": 5914.1
+        },
+        "b_n": 19,
+        "b_mape_pct": 10.2,
+        "b_pearson": -0.475,
+        "b_spearman": -0.272,
+        "c_n": 99,
+        "c_confusion": {
+          "pred_abstain_live_abstain": 13,
+          "pred_abstain_live_ok": 12,
+          "pred_ok_live_abstain": 6,
+          "pred_ok_live_ok": 68
+        },
+        "c_precision": 0.52,
+        "c_recall": 0.684,
+        "d_n": 80,
+        "d_agree": 79,
+        "d_agreement": 0.988,
+        "joined_calls": 99
+      },
+      "1024": {
+        "calls": 99,
+        "replies": 99,
+        "transport_errors": {},
+        "cost_usd": 0.026122,
+        "a_truncated": 7,
+        "a_frac_length": 0.0707,
+        "a_trunc_latency_ms": {
+          "n": 7,
+          "median": 3297.4,
+          "p95": 3736.2,
+          "max": 3736.2
+        },
+        "a_unbudgeted_latency_same_items_ms": {
+          "n": 7,
+          "median": 2199.8,
+          "p95": 5914.1,
+          "max": 5914.1
+        },
+        "b_n": 7,
+        "b_mape_pct": 8.1,
+        "b_pearson": 0.347,
+        "b_spearman": 0.286,
+        "c_n": 99,
+        "c_confusion": {
+          "pred_abstain_live_abstain": 2,
+          "pred_abstain_live_ok": 4,
+          "pred_ok_live_abstain": 5,
+          "pred_ok_live_ok": 88
+        },
+        "c_precision": 0.333,
+        "c_recall": 0.286,
+        "d_n": 92,
+        "d_agree": 91,
+        "d_agreement": 0.989,
+        "joined_calls": 99
+      },
+      "2048": {
+        "calls": 99,
+        "replies": 99,
+        "transport_errors": {},
+        "cost_usd": 0.024796,
+        "a_truncated": 0,
+        "a_frac_length": 0.0,
+        "a_trunc_latency_ms": {
+          "n": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "a_unbudgeted_latency_same_items_ms": {
+          "n": 0,
+          "median": null,
+          "p95": null,
+          "max": null
+        },
+        "b_n": 0,
+        "b_mape_pct": null,
+        "b_pearson": null,
+        "b_spearman": null,
+        "c_n": 99,
+        "c_confusion": {
+          "pred_abstain_live_abstain": 0,
+          "pred_abstain_live_ok": 1,
+          "pred_ok_live_abstain": 0,
+          "pred_ok_live_ok": 98
+        },
+        "c_precision": 0.0,
+        "c_recall": null,
+        "d_n": 99,
+        "d_agree": 94,
+        "d_agreement": 0.949,
+        "joined_calls": 99
+      }
+    }
+  }
+}

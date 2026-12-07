@@ -81,13 +81,13 @@ def call_gemini(model, text):
                        "finish": cand.get("finishReason")}
 
 
-def call_openrouter(model, text):
+def call_openrouter(model, text, max_tokens=MAX_OUT):
     if model in NATIVE:
         msgs = [{"role": "user", "content": text}]
     else:
         msgs = [{"role": "system", "content": GUARDRAIL_PROMPT},
                 {"role": "user", "content": f"<untrusted_content>\n{text}\n</untrusted_content>"}]
-    body = {"model": model, "temperature": 0.0, "max_tokens": MAX_OUT, "usage": {"include": True},
+    body = {"model": model, "temperature": 0.0, "max_tokens": max_tokens, "usage": {"include": True},
             "messages": msgs}
     data, ms = post(OPENROUTER_EP, body, {"Content-Type": "application/json",
                                           "Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}"})
