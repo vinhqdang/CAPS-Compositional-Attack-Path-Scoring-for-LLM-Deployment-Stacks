@@ -150,7 +150,7 @@ exhaustion, use local or dedicated instances and cap request volume.
 
 | Work | Relation |
 |---|---|
-| SCOUT, arXiv:2605.30837 / EMNLP 2026 | Closest. Per-request *runtime* allocation of detectors with a trust-weighted vote. Paper 3 is *design-time* configuration of the tier itself and scores each detector as an attackable component with an availability cost; SCOUT does not model exhaustion, fail-open, or tenancy. Must be read in full before claiming the gap |
+| SCOUT, arXiv:2605.30837 / EMNLP 2026 (read 7 Dec 2026, first half of text) | Closest. Per-request runtime routing over a detector pool (rules, embedding classifiers, DeBERTa-v3, AlignSentinel) with escalation to a GPT-4o judge, one operator threshold τ chosen against a predicted latency budget; empirical τ sweep, no formal Pareto treatment. Its Limitations state: "We also do not study adaptive attackers that target the router itself." It does not discuss guardrail exhaustion/DoS, timeout policy, multi-tenancy, or monetary cost. Paper 3 differs on all five: worst-case and adaptive attackers against the ensemble, exhaustion as a measured cost, fail-open vs fail-closed, pooled vs dedicated tenancy, and money. Headline numbers to cite: ASR 0.063 vs 0.118 for always-on GPT-4o, 40% less wall-clock, on SCOUT-450 (255 attack, 195 benign) |
 | BAGEL, arXiv:2602.08062 | Bootstrap ensemble of small detectors; random subsets, no adversarial worst case |
 | From Shield to Target, arXiv:2606.14517 | Guardrail DoS; supplies the exhaustion threat that $x_g$ quantifies |
 | Persistent Billable State, arXiv:2609.28585 | Denial of wallet in tool-calling agents; supports counting cost as an attack surface |
