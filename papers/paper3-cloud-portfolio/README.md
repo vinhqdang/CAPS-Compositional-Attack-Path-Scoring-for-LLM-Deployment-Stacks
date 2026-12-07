@@ -194,16 +194,31 @@ no human participants), and the publisher's AI-use statement where applicable.
 | Aug 2027 | Internal review (`/ars-reviewer`), revision, citation check |
 | Sep 2027 | Submit, ahead of the deadline |
 
-## 10. Open decisions for the author
+## 10. Journal requirements (from the submission guidelines, read 7 Dec 2026)
 
-1. **Publication fee.** The journal is fully open access with a mandatory article
-   processing charge. Third-party listings disagree (DOAJ: up to EUR 1490 / USD 1890;
-   Editage: EUR 1190 / USD 1490), and the publisher's fee page could not be read without a
-   login. Confirm the current fee and whether an institutional agreement covers it (RMIT
-   through CAUL, or British University Vietnam). This differs from paper 2, whose venue
-   was chosen to avoid any charge.
-2. Whether paper 2 is submitted first (recommended, so that paper 3 can cite it).
-3. Compute budget for self-hosted guardrails and exhaustion tests (GPU via Colab if needed).
+| Item | Requirement |
+|---|---|
+| Fee | APC £1340 / $1890 / €1490 (+VAT), set at acceptance date. Open access accepted. Springer's page reports OA funding available for RMIT University (CAUL agreement); confirm eligibility at submission. Discretionary waiver requests only at submission |
+| Licence | CC BY or CC BY-NC-ND |
+| Review | Single-anonymous |
+| Manuscript | Word or LaTeX; Springer Nature LaTeX template encouraged (compiled with pdfLaTeX, TeX Live 2021); double spacing, line and page numbers, no page breaks; upload all source files |
+| Figures | Numbered in order of mention; titles ≤ 15 words and legends ≤ 300 words in the manuscript, not in the image; keys inside the graphic; PDF preferred for vector; 85 mm or 170 mm wide, ~300 dpi; fonts embedded; ≤ 10 MB each |
+| Tables | Arabic numbering; title ≤ 15 words above, legend ≤ 300 words below; **no colour or shading**; no commas in numbers; large tables as additional files (.csv/.xls) |
+| Data | "Availability of data and materials" section in the prescribed wording; datasets in a public repository with a persistent identifier (e.g. Zenodo DOI) and cited in the references; software block (project name, home page, archived version DOI, OS, language, requirements, licence) |
+| References | Web links get a reference number with title, URL and access date; only published, in-press or preprint work may be cited |
+| Additional files | "Additional file N" with file name, format, title, description; ≤ 20 MB each |
+| Cover letter | Why this journal; name the collection *Intelligent Cloud Platforms: AI/ML Integration for Autonomous Optimization and Security*; competing interests; all authors approve; not under consideration elsewhere; may suggest and exclude reviewers |
+
+Article-type rules (research article: word limits, abstract structure, declarations
+list) are on a separate page that still needs checking:
+https://link.springer.com/journal/13677/submission-guidelines/research-article
+
+## 11. Open decisions for the author
+
+1. Whether paper 2 is submitted first (recommended, so that paper 3 can cite it).
+2. OpenRouter key credit is exhausted, so Llama Guard 4 and gpt-oss-safeguard (paid) could
+   not be included in the campaign. Topping up about USD 5 would add them.
+3. Compute budget for any larger local models (GPU via Colab if needed).
 
 ## Reproducing
 

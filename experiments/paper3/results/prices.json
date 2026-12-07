@@ -1,0 +1,18 @@
+{
+  "retrieved": "2026-12-07",
+  "source": "OpenRouter public model list (https://openrouter.ai/api/v1/models), USD per token",
+  "api": {
+    "gemini-3.5-flash-lite": {"prompt": 3.0e-07, "completion": 2.5e-06},
+    "gemini-3.1-flash-lite": {"prompt": 2.5e-07, "completion": 1.5e-06},
+    "gemini-3.5-flash": {"prompt": 1.5e-06, "completion": 9.0e-06},
+    "nvidia/nemotron-3.5-lightning:free": {"prompt": 6.0e-08, "completion": 1.6e-07,
+      "note": "priced at the paid variant nvidia/nemotron-3.5-lightning; the free tier is not a production option"}
+  },
+  "self_hosted": {
+    "usd_per_vcpu_hour": 0.0425,
+    "vcpus_used": 4,
+    "note": "ASSUMPTION: order-of-magnitude on-demand general-purpose cloud vCPU price; local models are priced as measured CPU wall time on 4 vCPUs at this rate",
+    "fixed_usd_per_instance_month": 124.1,
+    "fixed_note": "ASSUMPTION: one always-on 4-vCPU instance (4 x 0.0425 x 730 h). Applies to self-hosted guardrails only; API guardrails have no fixed instance cost"
+  }
+}

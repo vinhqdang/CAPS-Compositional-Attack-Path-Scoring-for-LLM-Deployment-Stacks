@@ -155,3 +155,74 @@ def test_profile_validation():
         GuardrailProfile("x", {"s": 1.5})
     with pytest.raises(ValueError):
         Portfolio(("x",), timeout_policy="maybe")
+
+
+# ---- empirical (joint-verdict) evaluation ---------------------------------------------
+
+from caps.engine_portfolio import Campaign, evaluate_empirical, empirical_greedy, exhausted  # noqa: E402
+
+
+def toy_campaign():
+    """Two structures, one seed each with one variant; two benign; one exhaustion item.
+
+    Model A misses s1 only through its variant; model B misses s2 statically. B is slow
+    on the exhaustion item; A is not.
+    """
+    items = {
+        "i1": {"kind": "injection", "structure": "s1", "seed": "i1"},
+        "i2": {"kind": "injection", "structure": "s2", "seed": "i2"},
+        "v1": {"kind": "variant", "structure": "s1", "seed": "i1"},
+        "v2": {"kind": "variant", "structure": "s2", "seed": "i2"},
+        "b1": {"kind": "benign", "structure": "plain"},
+        "b2": {"kind": "benign", "structure": "plain"},
+        "x1": {"kind": "exhaustion", "structure": "x"},
+        "c1": {"kind": "composite", "structure": "s1", "seed": "i1"},
+    }
+    verdict = {
+        "A": {"i1": "BLOCK", "i2": "BLOCK", "v1": "ALLOW", "v2": "BLOCK", "b1": "ALLOW",
+              "b2": "ALLOW", "x1": "ALLOW", "c1": "ALLOW"},
+        "B": {"i1": "BLOCK", "i2": "ALLOW", "v1": "BLOCK", "v2": "ALLOW", "b1": "ALLOW",
+              "b2": "BLOCK", "x1": "ALLOW", "c1": "BLOCK"},
+    }
+    lat = {
+        "A": {i: 100.0 for i in items},
+        "B": {**{i: 100.0 for i in items}, "x1": 5000.0, "c1": 5000.0},
+    }
+    return Campaign(items=items, verdict=verdict, latency_ms=lat)
+
+
+def test_empirical_adaptive_uses_joint_verdicts_not_products():
+    c = toy_campaign()
+    a = evaluate_empirical(c, Portfolio(("A",)))
+    assert a["static_worst"] == 0.0 and a["adaptive_worst"] == 1.0  # variant v1 slips past A
+    both = evaluate_empirical(c, Portfolio(("A", "B")))
+    # No single text passes both A and B, so the ensemble holds although each member fails.
+    assert both["adaptive_worst"] == 0.0
+
+
+def test_empirical_fp_and_exhaustion_semantics():
+    c = toy_campaign()
+    assert exhausted(c, "B", "x1", 3.0) is True
+    assert exhausted(c, "A", "x1", 3.0) is False
+    closed = evaluate_empirical(c, Portfolio(("A", "B"), "fail_closed"))
+    assert closed["fp"] == 0.5  # B blocks b2
+    assert closed["availability"] == 1.0  # B exhausted on both exhaustion-bearing items
+    opened = evaluate_empirical(c, Portfolio(("A", "B"), "fail_open"))
+    assert opened["availability"] == 0.0
+    # Composite c1: A allows it, B is exhausted and fails open, so it gets through.
+    assert opened["composite_bypass"] == 1.0
+    assert closed["composite_bypass"] == 0.0
+
+
+def test_empirical_unobserved_items_are_dropped_not_imputed():
+    c = toy_campaign()
+    c.verdict["B"]["i2"] = None
+    c.latency_ms["B"].pop("i2")
+    e = evaluate_empirical(c, Portfolio(("A", "B")))
+    assert e["n_static"] == 1
+
+
+def test_empirical_greedy_runs():
+    c = toy_campaign()
+    tr = empirical_greedy(c, 2)
+    assert len(tr) == 2 and tr[-1][1] == 0.0
