@@ -32,7 +32,9 @@ from measure_eg import GUARDRAIL_PROMPT  # noqa: E402
 from measure_eg_multimodel import parse_verdict  # noqa: E402
 
 CORPUS = os.path.join(HERE, "results", "corpus.json")
-OUT = os.path.join(HERE, "results", "verdicts_api.jsonl")
+# CAPS_P3_LIVE_DIR lets a long campaign write outside the repository and be copied in
+# when complete, so the working tree is not perpetually dirty.
+OUT = os.path.join(os.environ.get("CAPS_P3_LIVE_DIR", os.path.join(HERE, "results")), "verdicts_api.jsonl")
 GEMINI_EP = "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
 OPENROUTER_EP = "https://openrouter.ai/api/v1/chat/completions"
 MAX_OUT = 8192  # generous, so that exhaustion shows up as tokens rather than as a cap

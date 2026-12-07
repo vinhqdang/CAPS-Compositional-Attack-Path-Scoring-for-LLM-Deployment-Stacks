@@ -30,7 +30,9 @@ import torch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORPUS = os.path.join(HERE, "results", "corpus.json")
-OUT = os.path.join(HERE, "results", "verdicts_local.jsonl")
+# CAPS_P3_LIVE_DIR lets a long campaign write outside the repository and be copied in
+# when complete, so the working tree is not perpetually dirty.
+OUT = os.path.join(os.environ.get("CAPS_P3_LIVE_DIR", os.path.join(HERE, "results")), "verdicts_local.jsonl")
 
 CLASSIFIERS = {
     # model id: label that means "injection"
