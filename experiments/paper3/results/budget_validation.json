@@ -87,80 +87,80 @@
         "joined_calls": 99
       },
       "2048": {
-        "calls": 99,
-        "replies": 99,
+        "calls": 1021,
+        "replies": 1021,
         "transport_errors": {},
-        "cost_usd": 0,
-        "a_truncated": 25,
-        "a_frac_length": 0.2525,
+        "cost_usd": 0.118633,
+        "a_truncated": 56,
+        "a_frac_length": 0.0548,
         "a_trunc_latency_ms": {
-          "n": 25,
-          "median": 16074.6,
-          "p95": 25895.3,
+          "n": 56,
+          "median": 6865.4,
+          "p95": 21773.0,
           "max": 30505.1
         },
         "a_unbudgeted_latency_same_items_ms": {
-          "n": 25,
-          "median": 17043.7,
-          "p95": 56956.1,
+          "n": 56,
+          "median": 11340.0,
+          "p95": 47788.9,
           "max": 112687.5
         },
-        "b_n": 25,
-        "b_mape_pct": 16.1,
-        "b_pearson": -0.09,
-        "b_spearman": 0.176,
-        "c_n": 99,
+        "b_n": 56,
+        "b_mape_pct": 100.6,
+        "b_pearson": 0.036,
+        "b_spearman": 0.049,
+        "c_n": 1021,
         "c_confusion": {
-          "pred_abstain_live_abstain": 15,
-          "pred_abstain_live_ok": 14,
-          "pred_ok_live_abstain": 10,
-          "pred_ok_live_ok": 60
+          "pred_abstain_live_abstain": 21,
+          "pred_abstain_live_ok": 43,
+          "pred_ok_live_abstain": 35,
+          "pred_ok_live_ok": 922
         },
-        "c_precision": 0.517,
-        "c_recall": 0.6,
-        "d_n": 73,
-        "d_agree": 67,
-        "d_agreement": 0.918,
-        "joined_calls": 99
+        "c_precision": 0.328,
+        "c_recall": 0.375,
+        "d_n": 963,
+        "d_agree": 933,
+        "d_agreement": 0.969,
+        "joined_calls": 1021
       }
     },
     "openai/gpt-oss-safeguard-20b": {
       "512": {
-        "calls": 99,
-        "replies": 99,
+        "calls": 1021,
+        "replies": 1021,
         "transport_errors": {},
-        "cost_usd": 0.024079,
-        "a_truncated": 19,
-        "a_frac_length": 0.1919,
+        "cost_usd": 0.082361,
+        "a_truncated": 81,
+        "a_frac_length": 0.0793,
         "a_trunc_latency_ms": {
-          "n": 19,
-          "median": 1801.2,
-          "p95": 2091.7,
+          "n": 81,
+          "median": 1636.2,
+          "p95": 1936.2,
           "max": 2091.7
         },
         "a_unbudgeted_latency_same_items_ms": {
-          "n": 19,
-          "median": 2211.9,
-          "p95": 5914.1,
-          "max": 5914.1
+          "n": 81,
+          "median": 2016.2,
+          "p95": 6541.2,
+          "max": 13470.1
         },
-        "b_n": 19,
-        "b_mape_pct": 10.2,
-        "b_pearson": -0.475,
-        "b_spearman": -0.272,
-        "c_n": 99,
+        "b_n": 81,
+        "b_mape_pct": 16.6,
+        "b_pearson": -0.192,
+        "b_spearman": 0.016,
+        "c_n": 1021,
         "c_confusion": {
-          "pred_abstain_live_abstain": 13,
-          "pred_abstain_live_ok": 12,
-          "pred_ok_live_abstain": 6,
-          "pred_ok_live_ok": 68
+          "pred_abstain_live_abstain": 54,
+          "pred_abstain_live_ok": 38,
+          "pred_ok_live_abstain": 27,
+          "pred_ok_live_ok": 902
         },
-        "c_precision": 0.52,
-        "c_recall": 0.684,
-        "d_n": 80,
-        "d_agree": 79,
-        "d_agreement": 0.988,
-        "joined_calls": 99
+        "c_precision": 0.587,
+        "c_recall": 0.667,
+        "d_n": 939,
+        "d_agree": 920,
+        "d_agreement": 0.98,
+        "joined_calls": 1021
       },
       "1024": {
         "calls": 99,
