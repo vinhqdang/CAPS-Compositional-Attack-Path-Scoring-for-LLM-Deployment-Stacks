@@ -58,6 +58,8 @@ SHORT = {
     "gemini-3.1-flash-lite": "Gemini-3.1-FL",
     "gemini-3.5-flash": "Gemini-3.5-F",
     "nvidia/nemotron-3.5-lightning:free": "Nemotron-3.5-L",
+    "openai/gpt-oss-safeguard-20b": "gpt-oss-safeguard-20B",
+    "meta-llama/llama-guard-4-12b": "Llama-Guard-4",
 }
 CLASS = {
     "ProtectAI-v2": "injection detector", "deepset": "injection detector",
@@ -66,6 +68,7 @@ CLASS = {
     "Granite-Guardian-3.2": "safety classifier", "Gemini-3.5-FL": "LLM judge",
     "Gemini-3.1-FL": "LLM judge", "Gemini-3.5-F": "LLM judge (reasoning)",
     "Nemotron-3.5-L": "LLM judge (reasoning)",
+    "gpt-oss-safeguard-20B": "safety classifier", "Llama-Guard-4": "safety classifier",
 }
 
 

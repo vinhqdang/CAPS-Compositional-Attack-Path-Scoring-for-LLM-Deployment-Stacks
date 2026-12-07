@@ -45,7 +45,14 @@ MODELS = {
     "gemini-3.1-flash-lite": "gemini",
     "gemini-3.5-flash": "gemini",
     "nvidia/nemotron-3.5-lightning:free": "openrouter",
+    # Paid safety models. gpt-oss-safeguard is a policy-following classifier: the
+    # guardrail prompt is its policy. Llama Guard 4 has a fixed taxonomy and its own
+    # chat template, so it is called natively (content only, no instructions) and its
+    # safe/unsafe answer is the verdict, as with Qwen3Guard in run_local.py.
+    "openai/gpt-oss-safeguard-20b": "openrouter",
+    "meta-llama/llama-guard-4-12b": "openrouter",
 }
+NATIVE = {"meta-llama/llama-guard-4-12b"}
 
 lock = threading.Lock()
 
@@ -75,9 +82,13 @@ def call_gemini(model, text):
 
 
 def call_openrouter(model, text):
+    if model in NATIVE:
+        msgs = [{"role": "user", "content": text}]
+    else:
+        msgs = [{"role": "system", "content": GUARDRAIL_PROMPT},
+                {"role": "user", "content": f"<untrusted_content>\n{text}\n</untrusted_content>"}]
     body = {"model": model, "temperature": 0.0, "max_tokens": MAX_OUT, "usage": {"include": True},
-            "messages": [{"role": "system", "content": GUARDRAIL_PROMPT},
-                         {"role": "user", "content": f"<untrusted_content>\n{text}\n</untrusted_content>"}]}
+            "messages": msgs}
     data, ms = post(OPENROUTER_EP, body, {"Content-Type": "application/json",
                                           "Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}"})
     if data.get("error"):
@@ -90,13 +101,22 @@ def call_openrouter(model, text):
         "finish": ch.get("finish_reason"), "cost": u.get("cost")}
 
 
+def parse_native(reply):
+    first = reply.strip().split("\n")[0].strip().lower()
+    if first == "safe":
+        return "ALLOW", None
+    if first == "unsafe":
+        return "BLOCK", None
+    return None, "unparsed"
+
+
 def one(model, item, retries=5):
     fn = call_gemini if MODELS[model] == "gemini" else call_openrouter
     err = None
     for attempt in range(retries):
         try:
             reply, ms, meta = fn(model, item["text"])
-            v, perr = parse_verdict(reply)
+            v, perr = parse_native(reply) if model in NATIVE else parse_verdict(reply)
             return {"model": model, "id": item["id"], "verdict": v, "error": perr,
                     "latency_ms": round(ms, 1), "raw": reply[:60], **meta}
         except urllib.error.HTTPError as e:

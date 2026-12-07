@@ -6,7 +6,9 @@
     "gemini-3.1-flash-lite": {"prompt": 2.5e-07, "completion": 1.5e-06},
     "gemini-3.5-flash": {"prompt": 1.5e-06, "completion": 9.0e-06},
     "nvidia/nemotron-3.5-lightning:free": {"prompt": 6.0e-08, "completion": 1.6e-07,
-      "note": "priced at the paid variant nvidia/nemotron-3.5-lightning; the free tier is not a production option"}
+      "note": "priced at the paid variant nvidia/nemotron-3.5-lightning; the free tier is not a production option"},
+    "openai/gpt-oss-safeguard-20b": {"prompt": 1.7e-07, "completion": 3.6e-07},
+    "meta-llama/llama-guard-4-12b": {"prompt": 1.8e-07, "completion": 1.8e-07}
   },
   "self_hosted": {
     "usd_per_vcpu_hour": 0.0425,
