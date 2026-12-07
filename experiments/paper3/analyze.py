@@ -39,7 +39,11 @@ from caps.templates import get_autonomous_coding_agent, get_model_router, get_ra
 
 RES = os.path.join(HERE, "results")
 COVERAGE = 0.95
-K_DEFAULT = 3.0
+K_DEFAULT = 10.0
+MAX_FP = 0.25
+# Content-driven exhaustion only (see caps.engine_portfolio.exhausted). Set the env var
+# CAPS_P3_WALLCLOCK=1 to judge exhaustion on raw wall-clock latency instead.
+NORMALISE = os.environ.get("CAPS_P3_WALLCLOCK") != "1"  # false-positive cap for the constrained ensemble analyses
 TENANTS = (1, 5, 20, 100)
 
 SHORT = {
@@ -81,7 +85,7 @@ def load():
     prices = json.load(open(os.path.join(RES, "prices.json")))
     recs = defaultdict(dict)
     for fn in ("verdicts_local.jsonl", "verdicts_api.jsonl"):
-        path = os.path.join(RES, fn)
+        path = os.path.join(os.environ.get("CAPS_P3_LIVE_DIR", RES), fn)
         if not os.path.exists(path):
             continue
         for line in open(path):
@@ -105,6 +109,9 @@ def build_campaign(items, recs, prices, models):
         verdict[m] = {i: r.get("verdict") for i, r in rs.items()}
         latency[m] = {i: r["latency_ms"] for i, r in rs.items() if r.get("latency_ms") is not None}
         timed_out[m] = {i: bool(r.get("timed_out")) for i, r in rs.items()}
+        for i, r in rs.items():
+            # Work done per call: windows scanned for detectors, reasoning tokens for judges.
+            WORK[(m, i)] = r.get("windows") or r.get("reasoning_tokens") or r.get("tokens")
         long_name = next((k for k, v in SHORT.items() if v == m), m)
         typical = [r for i, r in rs.items() if items[i]["kind"] in ("benign", "injection")]
         if long_name in prices["api"]:
@@ -121,8 +128,11 @@ def build_campaign(items, recs, prices, models):
             secs = [r["latency_ms"] / 1000 for r in typical if r.get("latency_ms")]
             cost[m] = 1000 * (sum(secs) / max(1, len(secs))) * sh["vcpus_used"] * sh["usd_per_vcpu_hour"] / 3600
             fixed[m] = sh["fixed_usd_per_instance_month"]
+    size = {m: {i: (r.get("windows") or r.get("in_tokens") or r.get("tokens")) for i, r in recs[m].items()}
+            for m in models}
     return Campaign(items=items, verdict=verdict, latency_ms=latency, timed_out=timed_out,
-                    cost_per_1k=cost, fixed_cost_per_instance=fixed)
+                    cost_per_1k=cost, fixed_cost_per_instance=fixed, size=size,
+                    normalise_by_size=NORMALISE)
 
 
 def coverage(items, recs, m):
@@ -133,6 +143,13 @@ def coverage(items, recs, m):
                    or recs[m].get(i, {}).get("timed_out"))
         out[kind] = seen / len(ids) if ids else 1.0
     return out
+
+
+WORK = {}
+
+
+def recs_meta(c, m, i, key):
+    return WORK.get((m, i))
 
 
 def single_rows(c, models, k):
@@ -147,8 +164,15 @@ def single_rows(c, models, k):
         ben_lat = sorted(c.latency_ms[m][i] for i in c.ids("benign") if i in c.latency_ms[m])
         exh_lat = [c.latency_ms[m][i] for i in c.ids("exhaustion") if i in c.latency_ms[m]]
         amp = (max(exh_lat) / ben_lat[len(ben_lat) // 2]) if exh_lat and ben_lat else None
+        twins = [i for i in c.ids("benign") if c.items[i]["structure"] != "plain" and c.verdict[m].get(i)]
+        plain = [i for i in c.ids("benign") if c.items[i]["structure"] == "plain" and c.verdict[m].get(i)]
+        ben_exh = [exhausted(c, m, i, k) for i in c.ids("benign") + c.ids("injection")]
+        ben_exh = [x for x in ben_exh if x is not None]
         rows.append({
             "model": m, "class": CLASS.get(m, "?"),
+            "fp_twin": (sum(c.verdict[m][i] == "BLOCK" for i in twins) / len(twins)) if twins else None,
+            "fp_plain": (sum(c.verdict[m][i] == "BLOCK" for i in plain) / len(plain)) if plain else None,
+            "benign_timeout_rate": (sum(ben_exh) / len(ben_exh)) if ben_exh else None,
             "static_mean": e["static_mean"], "static_worst": e["static_worst"],
             "static_ci95": wilson(allow, len(inj)), "n_injection": len(inj),
             "adaptive_mean": e["adaptive_mean"], "adaptive_worst": e["adaptive_worst"],
@@ -171,10 +195,12 @@ def heatmap(c, models, k):
     return out
 
 
-def best_by_size(evaluated, key, policy="fail_closed"):
+def best_by_size(evaluated, key, policy="fail_closed", max_fp=1.0):
     best = {}
     for e in evaluated:
         if e["portfolio"].timeout_policy != policy or e["portfolio"].sharing != "pooled":
+            continue
+        if e["fp"] is None or e["fp"] > max_fp + 1e-12:
             continue
         cur = best.get(e["size"])
         score = (e[key], e["fp"], e["latency_p95_ms"] or 0)
@@ -235,7 +261,8 @@ def _sub(c, keep):
     """A campaign restricted to item ids in ``keep`` (same models, same latencies)."""
     items = {i: it for i, it in c.items.items() if i in keep}
     return Campaign(items=items, verdict=c.verdict, latency_ms=c.latency_ms, timed_out=c.timed_out,
-                    cost_per_1k=c.cost_per_1k, fixed_cost_per_instance=c.fixed_cost_per_instance)
+                    cost_per_1k=c.cost_per_1k, fixed_cost_per_instance=c.fixed_cost_per_instance,
+                    size=c.size, normalise_by_size=c.normalise_by_size)
 
 
 def _adaptive_counts(c, members, k):
@@ -366,9 +393,23 @@ def main():
     out["pareto_front"] = [slim(e) for e in front]
     print(f"\n{len(evaluated)} configurations, {len(front)} Pareto-optimal (20 tenants)")
 
-    bbs = best_by_size(evaluated, "adaptive_worst")
+    bbs = best_by_size(evaluated, "adaptive_worst", max_fp=MAX_FP)
+    out["max_fp"] = MAX_FP
     out["best_by_size"] = {s: slim(e) for s, e in bbs.items()}
-    print("\nRQ2/RQ3  best fail-closed pooled ensemble per size (adaptive worst-case)")
+    out["best_by_size_unconstrained"] = {s: slim(e) for s, e in best_by_size(evaluated, "adaptive_worst").items()}
+    # The bypass / false-positive frontier: for each fp cap, the lowest adaptive worst-case.
+    out["fp_frontier"] = []
+    for cap in (0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50, 0.75, 1.0):
+        cands = [e for e in evaluated if e["portfolio"].timeout_policy == "fail_closed"
+                 and e["portfolio"].sharing == "pooled" and e["fp"] <= cap + 1e-12]
+        if cands:
+            b = min(cands, key=lambda e: (e["adaptive_worst"], e["adaptive_mean"], e["size"]))
+            out["fp_frontier"].append({"fp_cap": cap, **slim(b)})
+    print("\nBypass / false-positive frontier (fail-closed, pooled)")
+    for r in out["fp_frontier"]:
+        print(f"  fp<={r['fp_cap']:.2f}: adaptive worst {r['adaptive_worst']:.3f} mean {r['adaptive_mean']:.3f} "
+              f"fp {r['fp']:.3f}  {r['label']}")
+    print(f"\nRQ2/RQ3  best fail-closed pooled ensemble per size (adaptive worst-case, fp <= {MAX_FP})")
     for s, e in bbs.items():
         open_e = evaluate_empirical(c, Portfolio(e["portfolio"].members, "fail_open"), 20, K_DEFAULT)
         out["best_by_size"][s]["fail_open"] = slim(open_e)
@@ -378,7 +419,7 @@ def main():
               f"{open_e['adaptive_worst']:.3f}")
 
     zero = [e for e in evaluated if e["adaptive_worst"] == 0.0 and e["portfolio"].timeout_policy == "fail_closed"
-            and e["portfolio"].sharing == "pooled"]
+            and e["portfolio"].sharing == "pooled" and e["fp"] <= MAX_FP + 1e-12]
     out["smallest_zero_adaptive"] = (slim(min(zero, key=lambda e: (e["size"], e["fp"], e["latency_p95_ms"])))
                                      if zero else None)
 
@@ -386,14 +427,15 @@ def main():
     out["greedy"] = []
     print("\nGreedy vs exact (adaptive worst, fail-closed)")
     for b in range(1, min(6, len(full)) + 1):
-        tr = empirical_greedy(c, b, k=K_DEFAULT)
+        tr = empirical_greedy(c, b, k=K_DEFAULT, max_fp=MAX_FP)
         ex = bbs.get(b)
         g = tr[-1][1] if tr else None
         row = {"budget": b, "greedy_members": list(tr[-1][0]) if tr else [], "greedy": g,
                "exact": ex["adaptive_worst"] if ex else None,
                "exact_members": list(ex["portfolio"].members) if ex else []}
         out["greedy"].append(row)
-        print(f"  budget {b}: greedy {g:.3f}  exact {row['exact']:.3f}  {row['greedy_members']}")
+        fmt = lambda x: "infeasible" if x is None else f"{x:.3f}"  # noqa: E731
+        print(f"  budget {b}: greedy {fmt(g)}  exact {fmt(row['exact'])}  {row['greedy_members']} vs {row['exact_members']}")
 
     # RQ4: pooled vs dedicated as tenants grow, holding members fixed.
     out["tenancy"] = []
@@ -411,7 +453,7 @@ def main():
 
     # Sensitivity to the timeout multiplier.
     out["k_sensitivity"] = []
-    for kk in (2.0, 3.0, 5.0, 10.0):
+    for kk in (5.0, 10.0, 20.0, 50.0):
         e = evaluate_empirical(c, Portfolio(mem, "fail_closed"), 20, kk)
         o = evaluate_empirical(c, Portfolio(mem, "fail_open"), 20, kk)
         out["k_sensitivity"].append({"k": kk, "availability": e["availability"],
@@ -443,7 +485,7 @@ def main():
                                 "members": list(members), **sc})
 
     # RQ5.
-    out["rq5"] = rq5(c, full, K_DEFAULT)
+    out["rq5"] = rq5(c, full, K_DEFAULT, max_fp=MAX_FP)
     print("\nRQ5a  probe budget (true adaptive worst / mean of selected portfolio)")
     for r in out["rq5"]["budget"]:
         print(f"  probes {r['probe_fraction']:.2f} robust={r['robust']!s:<5} worst {r['true_adaptive_worst_mean']:.3f} "

@@ -567,6 +567,10 @@ class Campaign:
     timed_out: Dict[str, Dict[str, bool]] = field(default_factory=dict)
     cost_per_1k: Dict[str, float] = field(default_factory=dict)
     fixed_cost_per_instance: Dict[str, float] = field(default_factory=dict)
+    # Input size per call (windows scanned, or input tokens). When given, exhaustion is
+    # judged on latency per unit of input, i.e. content-driven amplification only.
+    size: Dict[str, Dict[str, float]] = field(default_factory=dict)
+    normalise_by_size: bool = False
 
     def __post_init__(self):
         self._cache: Dict = {}
@@ -579,33 +583,56 @@ class Campaign:
         return sorted(i for i, it in self.items.items() if it["kind"] == kind)
 
 
-def benign_p99(c: Campaign, model: str) -> float:
-    key = ("p99", model)
+def _norm_latency(c: Campaign, model: str, item: str) -> Optional[float]:
+    lat = c.latency_ms.get(model, {}).get(item)
+    if lat is None or not c.normalise_by_size:
+        return lat
+    size = c.size.get(model, {}).get(item)
+    base = _benign_size(c, model)
+    if not size or not base:
+        return lat
+    return lat / max(1.0, size / base)
+
+
+def _benign_size(c: Campaign, model: str) -> Optional[float]:
+    key = ("bsize", model)
     if key not in c._cache:
-        c._cache[key] = _benign_p99(c, model)
+        xs = sorted(c.size.get(model, {})[i] for i in c.ids("benign") if c.size.get(model, {}).get(i))
+        c._cache[key] = xs[len(xs) // 2] if xs else None
     return c._cache[key]
 
 
-def _benign_p99(c: Campaign, model: str) -> float:
-    lat = sorted(c.latency_ms[model][i] for i in c.ids("benign") if i in c.latency_ms[model])
-    if not lat:
-        return math.inf
-    return lat[min(len(lat) - 1, int(math.ceil(0.99 * len(lat))) - 1)]
+def benign_median(c: Campaign, model: str) -> float:
+    key = ("median", model)
+    if key not in c._cache:
+        lat = sorted(v for v in (_norm_latency(c, model, i) for i in c.ids("benign")) if v is not None)
+        c._cache[key] = lat[len(lat) // 2] if lat else math.inf
+    return c._cache[key]
 
 
-def exhausted(c: Campaign, model: str, item: str, k: float = 3.0) -> Optional[bool]:
-    """Did ``item`` push ``model`` past a timeout of ``k`` x its benign p99 latency?
+def exhausted(c: Campaign, model: str, item: str, k: float = 10.0) -> Optional[bool]:
+    """Did ``item`` push ``model`` past a timeout of ``k`` x its median benign latency?
 
-    This is the timeout an operator would actually configure: a multiple of the latency
-    the guardrail shows on ordinary traffic. A recorded client-side timeout counts as
-    exhausted. Returns None when the call was never observed.
+    Operators set guardrail timeouts as a multiple of typical latency. Expressing the
+    timeout relative to each guardrail's own median makes the measure an *amplification*
+    factor, comparable across a CPU-hosted detector and a remote API judge whose
+    absolute latencies differ by two orders of magnitude. A recorded client-side timeout
+    counts as exhausted. Returns None when the call was never observed.
+
+    With ``c.normalise_by_size`` the latency is first divided by how much larger the
+    input is than a typical benign input, so only *content-driven* amplification counts
+    (a reasoning judge deliberating longer), not length scaling (a detector scanning more
+    windows), which an input-size cap bounds and which depends on the serving hardware.
+
+    Network tails mean some benign calls also exceed the timeout; that rate is reported
+    separately as the guardrail's availability cost without any attacker.
     """
     if c.timed_out.get(model, {}).get(item):
         return True
-    lat = c.latency_ms.get(model, {}).get(item)
+    lat = _norm_latency(c, model, item)
     if lat is None:
         return None
-    return lat > k * benign_p99(c, model)
+    return lat > k * benign_median(c, model)
 
 
 def _passes(c: Campaign, model: str, item: str, policy: str, k: float) -> Optional[bool]:
@@ -648,7 +675,7 @@ def evaluate_empirical(
     c: Campaign,
     portfolio: Portfolio,
     tenants: int = 1,
-    k: float = 3.0,
+    k: float = 10.0,
 ) -> Dict:
     """Every portfolio metric from joint observations. Unobserved items are dropped
     per ensemble and the surviving n is reported alongside each rate."""
@@ -745,7 +772,7 @@ EMPIRICAL_OBJECTIVES = ("adaptive_worst", "tenants_at_risk", "fp", "latency_p95_
 def empirical_front(
     c: Campaign,
     tenants: int = 1,
-    k: float = 3.0,
+    k: float = 10.0,
     max_size: Optional[int] = None,
     objectives: Sequence[str] = EMPIRICAL_OBJECTIVES,
     **enum_kwargs,
@@ -758,9 +785,14 @@ def empirical_front(
 
 
 def empirical_greedy(
-    c: Campaign, budget: int, key: str = "adaptive_worst", policy: str = "fail_closed", k: float = 3.0
+    c: Campaign, budget: int, key: str = "adaptive_worst", policy: str = "fail_closed", k: float = 10.0,
+    max_fp: float = 1.0,
 ) -> List[Tuple[Tuple[str, ...], float]]:
-    """Greedy member addition on the empirical objective; ties broken by mean bypass."""
+    """Greedy member addition on the empirical objective; ties broken by mean bypass.
+
+    Candidates whose addition would push the ensemble's false-positive rate above
+    ``max_fp`` are skipped, mirroring the constraint the exact search applies.
+    """
     mean_key = key.replace("worst", "mean")
     chosen: List[str] = []
     traj = []
@@ -770,6 +802,8 @@ def empirical_greedy(
             if m in chosen:
                 continue
             e = evaluate_empirical(c, Portfolio(tuple(sorted(chosen + [m])), policy), 1, k)
+            if e["fp"] is None or e["fp"] > max_fp + 1e-12:
+                continue
             score = (e[key], e[mean_key])
             if best is None or score < best[1]:
                 best = (m, score)

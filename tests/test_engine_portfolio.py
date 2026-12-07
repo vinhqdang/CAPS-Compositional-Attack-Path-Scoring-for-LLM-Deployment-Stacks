@@ -226,3 +226,16 @@ def test_empirical_greedy_runs():
     c = toy_campaign()
     tr = empirical_greedy(c, 2)
     assert len(tr) == 2 and tr[-1][1] == 0.0
+
+
+def test_size_normalisation_separates_length_scaling_from_content_amplification():
+    c = toy_campaign()
+    # B is 50x slower on x1, but x1 is also 50x longer: pure length scaling.
+    c.size = {"A": {i: 1.0 for i in c.items}, "B": {**{i: 1.0 for i in c.items}, "x1": 50.0, "c1": 50.0}}
+    assert exhausted(c, "B", "x1") is True  # raw wall-clock view
+    c.normalise_by_size = True
+    c._cache.clear()
+    assert exhausted(c, "B", "x1") is False  # content-driven view: no extra work per unit input
+    c.size["B"]["x1"] = 2.0  # now only 2x longer yet 50x slower: content-driven
+    c._cache.clear()
+    assert exhausted(c, "B", "x1") is True
