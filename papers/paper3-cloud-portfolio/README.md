@@ -8,8 +8,13 @@ Platforms: AI/ML Integration for Autonomous Optimization and Security*.
 Submission deadline **30 September 2027**. Editors: V. Casola, A. De Benedictis
 (Naples Federico II), M. Bhushan, J. A. Galindo (Seville).
 
-**Status:** Plan written. Core optimiser and pilot implemented on paper 2's existing
-measurements. Full measurement campaign and manuscript not started.
+**Status (8 Dec 2026):** Measurement campaign complete for 12 guardrails (7 local
+detectors and classifiers, 5 API judges with full coverage). Gemini-3.5-Flash has partial
+coverage only (19% of injection items, no benign items) because of its daily API quota; it
+is excluded from every ranking and figure and reported only as a pilot. Runtime controller
+designed, implemented (`caps/simulate.py`, `caps/controller.py`) and evaluated
+(`experiments/paper3/controller_eval.py`, design and caveats in `controller_design.md`).
+Figures 1-9 in `figures/`. Manuscript not yet written.
 
 ---
 
@@ -213,16 +218,41 @@ Article-type rules (research article: word limits, abstract structure, declarati
 list) are on a separate page that still needs checking:
 https://link.springer.com/journal/13677/submission-guidelines/research-article
 
-## 11. Open decisions for the author
+## 11. Main results (from `experiments/paper3/results/`)
+
+- **Averaged vs worst-case (RQ1).** Every detector and classifier with full coverage has
+  adaptive worst-structure bypass 1.0 except the two that block almost everything
+  (deepset, fmops: FP 0.985). Averaged bypass understates this (Fig. 1, 2).
+- **Static portfolio (RQ2).** At FP <= 0.25 the best fail-closed pooled ensemble is
+  Nemotron-3.5-L + gpt-oss-safeguard-20B, adaptive worst 0.667; adding members does not
+  lower it. Gemini flash-lite judges reach adaptive worst 0 only at FP 0.29-0.33.
+- **Cascade selection, out of sample (E1, 5 judges).** Selecting cascades by worst-case
+  instead of averaged bypass lowers held-out worst-structure bypass from 0.75 to 0.33
+  (4-fold) and from 0.37 to 0.07 (leave-one-structure-out), at held-out FP 0.17-0.19
+  vs 0.08-0.09 (Fig. 5).
+- **Runtime controller (E2, Nemotron B=2048, T=20, rho=2).** Budget-only sharing lets
+  85,759 injections/h through (success 0.935); the controller lets through 0 for a new
+  attacker account and 24 (steady) / 6 (white-box max_unflagged, success 0.022) for an
+  established one, with benign false block within 0.002 of budget-only when no attack
+  runs. Dedicated pools also reach 0 but reserve the pool per tenant (Fig. 6, 7).
+- **Limits.** The timeout channel is the only route to a bypass under budget; success falls
+  to 0 at deadlines >= 45 s (Fig. 8). Sixteen established sybil accounts (of 32) raise allowed
+  injections to 2,200-13,200/h (per-account rho 0.25-1) and benign FB to 0.75. Benign new accounts are starved
+  under a 32-sybil flood (FB 0.79, Fig. 9). Calibration on a mismatched item
+  distribution flags every benign tenant unless thresholds carry a margin >= 1.25.
+
+## 12. Open decisions for the author
 
 1. Whether paper 2 is submitted first (recommended, so that paper 3 can cite it).
-2. OpenRouter key credit is exhausted, so Llama Guard 4 and gpt-oss-safeguard (paid) could
-   not be included in the campaign. Topping up about USD 5 would add them.
-3. Compute budget for any larger local models (GPU via Colab if needed).
+2. Whether to complete Gemini-3.5-Flash (about 20 days at the free daily quota) or leave
+   it as a pilot.
 
 ## Reproducing
 
 ```bash
 python experiments/paper3/pilot_portfolio.py
-python -m pytest tests/test_engine_portfolio.py -q
+python experiments/paper3/analyze.py          # RQ1-RQ5 from results/verdicts_*.jsonl
+python experiments/paper3/controller_eval.py  # E1-E3, G, R, D, B, N (about 50 min)
+python experiments/paper3/make_figures.py
+python -m pytest -q
 ```

@@ -76,7 +76,9 @@ def save(fig, name):
 
 
 def fig_averaged_vs_worst(a):
-    rows = [r for r in a["single"] if r["adaptive_worst"] is not None and r["n_seeds"] > 0]
+    full = set(a["ensemble_models"])  # models with full coverage; partial ones would read as 0
+    rows = [r for r in a["single"] if r["adaptive_worst"] is not None and r["n_seeds"] > 0
+            and r["model"] in full]
     rows.sort(key=lambda r: (r["adaptive_mean"], r["static_mean"]))
     fig, ax = plt.subplots(figsize=(6.7, 0.32 * len(rows) + 1.0))
     y = np.arange(len(rows))
@@ -103,7 +105,7 @@ def fig_averaged_vs_worst(a):
 
 def fig_heatmap(a):
     models = [r["model"] for r in sorted(a["single"], key=lambda r: (r["class"], r["model"]))
-              if a["heatmap"][r["model"]]["adaptive"] and any(v is not None for v in a["heatmap"][r["model"]]["adaptive"].values())]
+              if r["model"] in a["ensemble_models"] and a["heatmap"][r["model"]]["adaptive"] and any(v is not None for v in a["heatmap"][r["model"]]["adaptive"].values())]
     structs = sorted(next(iter(a["heatmap"].values()))["static"])
     M = np.array([[a["heatmap"][m]["adaptive"].get(s) if a["heatmap"][m]["adaptive"].get(s) is not None else np.nan
                    for m in models] for s in structs], dtype=float)
