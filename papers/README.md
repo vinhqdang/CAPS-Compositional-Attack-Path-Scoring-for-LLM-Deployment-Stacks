@@ -32,7 +32,7 @@ Rules that keep the papers from interfering with each other:
 
 | ID | Status | Venue | Notes |
 |----|--------|-------|-------|
-| [`paper1-caps-jdsis`](paper1-caps-jdsis/) | **Accepted** | BVP / JDSIS | CAPS v1. Do not change its numbers. |
+| [`paper1-caps-jdsis`](paper1-caps-jdsis/) | **Published** (online first, 2026) | Artificial Intelligence and Applications (Bon View), doi:10.47852/bonviewAIA620210609 | CAPS v1. Do not change its numbers. |
 | [`paper2-nonmonotone`](paper2-nonmonotone/) | Core result demonstrated | Computers & Security (subscription track) | Iatrogenic Attack Surface. Code in `caps/engine_nonmono.py`. |
 | [`paper3-cloud-portfolio`](paper3-cloud-portfolio/) | Planned, pilot run | Journal of Cloud Computing, collection *Intelligent Cloud Platforms* (deadline 30 Sep 2027) | Guardrail portfolio optimisation for multi-tenant cloud LLM platforms. Code in `caps/engine_portfolio.py`. |
 
