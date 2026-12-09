@@ -19,6 +19,10 @@ Controller v2 (9 Dec 2026) replaces the threshold rules with drift-plus-penalty 
 `experiments/paper3/controller_v2_design.md`, evaluation in `controller_v2_eval.py`, results in
 `results/controller_v2.json` and `results/controller_v2_log.txt`. Figures 1-10 in `figures/`.
 
+**Submitted (9 Dec 2026)** to Journal of Cloud Computing, topical collection *Intelligent Cloud
+Platforms*; authors Q.-V. Dang, D. Le, M. N. Dinh (corresponding). APC waiver or discount
+requested in the cover letter; decision pending from the editorial office.
+
 **Manuscript (9 Dec 2026):** full draft in `manuscript/` (Springer `sn-jnl`,
 `sn-mathphys-num`, double spacing, line numbers; 58 pages). Build with
 `cd manuscript && pdflatex main && bibtex main && pdflatex main && pdflatex main`.
