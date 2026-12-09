@@ -1,0 +1,240 @@
+live directory: $CAPS_P3_LIVE_DIR
+budget per judge: {'Nemotron-3.5-L': 2048, 'gpt-oss-safeguard-20B': 512} | eligible judges: ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'Llama-Guard-4', 'Nemotron-3.5-L', 'gpt-oss-safeguard-20B']
+  Nemotron-3.5-L: B=2048, benign mean service 8.912 s, s_a 14.11 s
+  gpt-oss-safeguard-20B: B=512, benign mean service 0.523 s, s_a 1.54 s
+
+6128 simulation tasks (full), 7 calibration keys
+  7 calibrations (benign population on the shared lane, held-out half) in 26.1 s
+
+runs
+  V2-E2: 5076 runs in 836.5 s
+
+V2-E2  policies at one attacker (attack success at rho 2 by strategy; no-attack false block and flags; steady rho 2 detection delay)
+
+  Nemotron-3.5-L B=2048 T=5: NEW attacker (n_est 0), attack success at rho 2
+    policy                      steady         burst  low_and_slow         mimic max_unflagged   noatk FB  noatk flag  1st flag s   flagged  never fl
+    budget-only                  0.926         0.889         0.926         0.751         0.926      0.326       0.000           -       0/5     1.000
+    dedicated                    0.000         0.000         0.000         0.000         0.000      0.303       0.000           -       0/5     1.000
+    controller                   0.000         0.000         0.000         0.000         0.000      0.326       0.000           -       0/5     1.000
+    controller-cusum             0.000         0.000         0.000         0.000         0.000      0.326       0.000         2.2       5/5     0.000
+    lyap                         0.000         0.000         0.000         0.000         0.000      0.326       0.000           -       0/5     1.000
+    lyap-cusum                   0.000         0.000         0.000         0.000         0.000      0.326       0.000         2.2       5/5     0.000
+  Nemotron-3.5-L B=2048 T=5: ESTABLISHED attacker (n_est 1), attack success at rho 2
+    policy                      steady  low_and_slow max_unflagged
+    budget-only                  0.927         0.927         0.927
+    dedicated                    0.000         0.000         0.000
+    controller                   0.001         0.001         0.103
+    controller-cusum             0.000         0.000         0.000
+    lyap                         0.001         0.015         0.016
+    lyap-cusum                   0.000         0.000         0.000
+
+  Nemotron-3.5-L B=2048 T=20: NEW attacker (n_est 0), attack success at rho 2
+    policy                      steady         burst  low_and_slow         mimic max_unflagged   noatk FB  noatk flag  1st flag s   flagged  never fl
+    budget-only                  0.934         0.889         0.934         0.760         0.934      0.331       0.000           -       0/5     1.000
+    dedicated                    0.000         0.000         0.000         0.000         0.000      0.301       0.000           -       0/5     1.000
+    controller                   0.000         0.000         0.000         0.000         0.000      0.333       0.030        21.4       3/5     0.400
+    controller-cusum             0.000         0.000         0.000         0.000         0.000      0.332       0.030         0.5       5/5     0.000
+    lyap                         0.000         0.000         0.000         0.000         0.000      0.331       0.000           -       0/5     1.000
+    lyap-cusum                   0.000         0.000         0.000         0.000         0.000      0.332       0.030         0.5       5/5     0.000
+  Nemotron-3.5-L B=2048 T=20: ESTABLISHED attacker (n_est 1), attack success at rho 2
+    policy                      steady  low_and_slow max_unflagged
+    budget-only                  0.935         0.935         0.935
+    dedicated                    0.000         0.000         0.000
+    controller                   0.000         0.000         0.022
+    controller-cusum             0.000         0.000         0.000
+    lyap                         0.000         0.019         0.017
+    lyap-cusum                   0.000         0.000         0.000
+
+  Nemotron-3.5-L B=2048 T=100: NEW attacker (n_est 0), attack success at rho 2
+    policy                      steady         burst  low_and_slow         mimic max_unflagged   noatk FB  noatk flag  1st flag s   flagged  never fl
+    budget-only                  0.941         0.889         0.941         0.761         0.941      0.333       0.000           -       0/5     1.000
+    dedicated                    0.000         0.000         0.000         0.000         0.000      0.302       0.000           -       0/5     1.000
+    controller                   0.000         0.000         0.000         0.000         0.000      0.333       0.024         4.3       5/5     0.000
+    controller-cusum             0.000         0.000         0.000         0.000         0.000      0.335       0.036         0.1       5/5     0.000
+    lyap                         0.000         0.000         0.000         0.000         0.000      0.333       0.000           -       0/5     1.000
+    lyap-cusum                   0.000         0.000         0.000         0.000         0.000      0.335       0.036         0.1       5/5     0.000
+  Nemotron-3.5-L B=2048 T=100: ESTABLISHED attacker (n_est 1), attack success at rho 2
+    policy                      steady  low_and_slow max_unflagged
+    budget-only                  0.942         0.942         0.942
+    dedicated                    0.000         0.000         0.000
+    controller                   0.000         0.000         0.019
+    controller-cusum             0.000         0.000         0.000
+    lyap                         0.000         0.020         0.016
+    lyap-cusum                   0.000         0.000         0.000
+
+  gpt-oss-safeguard-20B B=512 T=5: NEW attacker (n_est 0), attack success at rho 2
+    policy                      steady         burst  low_and_slow         mimic max_unflagged   noatk FB  noatk flag  1st flag s   flagged  never fl
+    budget-only                  0.813         0.822         0.813         0.593         0.813      0.089       0.000           -       0/5     1.000
+    dedicated                    0.000         0.002         0.000         0.000         0.000      0.089       0.000           -       0/5     1.000
+    controller                   0.000         0.000         0.000         0.000         0.000      0.089       0.000        13.6       5/5     0.000
+    controller-cusum             0.000         0.000         0.000         0.000         0.000      0.089       0.000         3.8       5/5     0.000
+    lyap                         0.000         0.000         0.000         0.000         0.000      0.089       0.000           -       0/5     1.000
+    lyap-cusum                   0.000         0.000         0.000         0.000         0.000      0.089       0.000         3.8       5/5     0.000
+  gpt-oss-safeguard-20B B=512 T=5: ESTABLISHED attacker (n_est 1), attack success at rho 2
+    policy                      steady  low_and_slow max_unflagged
+    budget-only                  0.814         0.814         0.814
+    dedicated                    0.000         0.000         0.000
+    controller                   0.000         0.000         0.000
+    controller-cusum             0.000         0.000         0.000
+    lyap                         0.000         0.000         0.000
+    lyap-cusum                   0.000         0.000         0.000
+
+  gpt-oss-safeguard-20B B=512 T=20: NEW attacker (n_est 0), attack success at rho 2
+    policy                      steady         burst  low_and_slow         mimic max_unflagged   noatk FB  noatk flag  1st flag s   flagged  never fl
+    budget-only                  0.875         0.822         0.875         0.719         0.875      0.090       0.000           -       0/5     1.000
+    dedicated                    0.000         0.001         0.000         0.000         0.000      0.090       0.000           -       0/5     1.000
+    controller                   0.000         0.000         0.000         0.000         0.000      0.090       0.030        13.4       5/5     0.000
+    controller-cusum             0.000         0.000         0.000         0.000         0.000      0.090       0.020         0.8       5/5     0.000
+    lyap                         0.000         0.000         0.000         0.000         0.000      0.090       0.000           -       0/5     1.000
+    lyap-cusum                   0.000         0.000         0.000         0.000         0.000      0.090       0.020         0.8       5/5     0.000
+  gpt-oss-safeguard-20B B=512 T=20: ESTABLISHED attacker (n_est 1), attack success at rho 2
+    policy                      steady  low_and_slow max_unflagged
+    budget-only                  0.876         0.876         0.876
+    dedicated                    0.000         0.000         0.000
+    controller                   0.000         0.000         0.000
+    controller-cusum             0.000         0.000         0.000
+    lyap                         0.000         0.000         0.000
+    lyap-cusum                   0.000         0.000         0.000
+
+  gpt-oss-safeguard-20B B=512 T=100: NEW attacker (n_est 0), attack success at rho 2
+    policy                      steady         burst  low_and_slow         mimic max_unflagged   noatk FB  noatk flag  1st flag s   flagged  never fl
+    budget-only                  0.903         0.823         0.903         0.756         0.903      0.091       0.000           -       0/5     1.000
+    dedicated                    0.000         0.000         0.000         0.000         0.000      0.091       0.000           -       0/5     1.000
+    controller                   0.000         0.000         0.000         0.000         0.000      0.091       0.016         8.7       5/5     0.000
+    controller-cusum             0.000         0.000         0.000         0.000         0.000      0.091       0.038         0.2       5/5     0.000
+    lyap                         0.000         0.000         0.000         0.000         0.000      0.091       0.000           -       0/5     1.000
+    lyap-cusum                   0.000         0.000         0.000         0.000         0.000      0.091       0.038         0.2       5/5     0.000
+  gpt-oss-safeguard-20B B=512 T=100: ESTABLISHED attacker (n_est 1), attack success at rho 2
+    policy                      steady  low_and_slow max_unflagged
+    budget-only                  0.904         0.904         0.904
+    dedicated                    0.000         0.000         0.000
+    controller                   0.000         0.000         0.000
+    controller-cusum             0.000         0.000         0.000
+    lyap                         0.000         0.000         0.000
+    lyap-cusum                   0.000         0.000         0.000
+
+  consistency with results/controller.json (budget-only, dedicated, controller; all judges and T): rows compared 594, missing in reference 0, max abs difference over all metrics 0.0
+    attack_success                    0
+    allowed_per_hour                  0
+    allowed_established_per_hour      0
+    allowed_new_per_hour              0
+    attacks_per_hour                  0
+    benign_timeout_rate               0
+    benign_p95_latency_s              0
+    benign_false_block                0
+    fb_quarantine                     0
+    fb_abstain                        0
+    fb_timeout                        0
+    fb_judge                          0
+    tenants_timeout_over_5pct         0
+    slot_s_reserved_per_1k_benign     0
+    slot_s_busy_per_1k_benign         0
+    attacker_quarantined_share        0
+    attacker_probation_share          0
+    benign_quarantined_share          0
+    benign_tenants_ever_flagged       0
+    benign_flag_cost                  0
+    benign_flag_occ                   0
+    benign_flag_both                  0
+    attacker_flag_cost                0
+    attacker_flag_occ                 0
+    attacker_flag_both                0
+    benign_new_false_block            0
+    benign_new_timeout_rate           0
+    benign_new_p95_latency_s          0
+    attack_success_new                0
+    attack_success_est                0
+    attack_success_per_account        0
+    allowed_per_account_per_hour      0
+    benign_omax_mean                  0
+
+V2-CUSUM  calibrated thresholds (quantile at fa = 0.01 over benign tenant-runs) and Lorden bounds
+  judge                   T            policy        hc        hr        e^hc        e^hr  noatk flag  steady r2 1st s
+  Nemotron-3.5-L        100  controller-cusum     8.747     8.770    6.29e+03    6.44e+03       0.036              0.1
+  Nemotron-3.5-L        100        lyap-cusum     8.747     8.770    6.29e+03    6.44e+03       0.036              0.1
+  Nemotron-3.5-L         20  controller-cusum     9.021     9.343    8.28e+03    1.14e+04       0.030              0.5
+  Nemotron-3.5-L         20        lyap-cusum     9.021     9.343    8.28e+03    1.14e+04       0.030              0.5
+  Nemotron-3.5-L          5  controller-cusum     8.966     9.283    7.83e+03    1.08e+04       0.000              2.2
+  Nemotron-3.5-L          5        lyap-cusum     8.966     9.283    7.83e+03    1.08e+04       0.000              2.2
+  gpt-oss-safeguard-20B  100  controller-cusum    13.173     8.770    5.26e+05    6.44e+03       0.038              0.2
+  gpt-oss-safeguard-20B  100        lyap-cusum    13.173     8.770    5.26e+05    6.44e+03       0.038              0.2
+  gpt-oss-safeguard-20B   20  controller-cusum    13.161     9.343     5.2e+05    1.14e+04       0.020              0.8
+  gpt-oss-safeguard-20B   20        lyap-cusum    13.161     9.343     5.2e+05    1.14e+04       0.020              0.8
+  gpt-oss-safeguard-20B    5  controller-cusum    12.863     9.283    3.86e+05    1.08e+04       0.000              3.8
+  gpt-oss-safeguard-20B    5        lyap-cusum    12.863     9.283    3.86e+05    1.08e+04       0.000              3.8
+  V2-G: 540 runs in 497.6 s
+
+V2-G   sybil accounts at T = 20 (Nemotron): attack success at rho 1 (steady | low_and_slow)
+  n new accounts:
+      n/k                    controller                          lyap                    lyap-cusum
+        1                 0.000 | 0.000                 0.000 | 0.000                 0.000 | 0.000
+        4                 0.000 | 0.000                 0.000 | 0.000                 0.000 | 0.000
+        8                 0.000 | 0.000                 0.000 | 0.000                 0.000 | 0.000
+       16                 0.000 | 0.000                 0.000 | 0.000                 0.000 | 0.000
+       32                 0.000 | 0.000                 0.000 | 0.000                 0.000 | 0.000
+  k of 32 established:
+      n/k                    controller                          lyap                    lyap-cusum
+        1                 0.000 | 0.000                 0.000 | 0.021                 0.000 | 0.000
+        2                 0.000 | 0.000                 0.000 | 0.018                 0.000 | 0.008
+        4                 0.000 | 0.000                 0.000 | 0.017                 0.000 | 0.011
+        8                 0.002 | 0.003                 0.000 | 0.016                 0.000 | 0.016
+       16                 0.009 | 0.011                 0.000 | 0.020                 0.000 | 0.014
+  G2 slack over runs, minimum (must be >= 0): new class 13.398, own queue 114.324
+  V2-V: 180 runs in 15.3 s
+
+V2-V   lyap, kappa_V sweep at T = 20 (Nemotron): queue maxima over runs against the admission bounds Qw <= V/w_floor + D and Z <= V/D + D; runs violating a bound
+  Nemotron-3.5-L:
+     kappa_V         V  att ovf    Qw max    Qw bnd     Z max     Z bnd  viol Q  viol Z  noatk FB  succ st n0  succ mu n0  succ mu n1
+         0.1   3182.06    0.997      0.00   1104.00    136.07    136.07     0/3     0/3     0.334       0.000       0.000       0.017
+        0.25   7955.16    0.997      0.00   2715.00    295.17    295.17     0/3     0/3     0.334       0.000       0.000       0.017
+         0.5  15910.32    0.997      0.00   5400.00    560.34    560.34     0/3     0/3     0.334       0.000       0.000       0.017
+           1  31820.63    0.996      0.00  10770.00   1090.69   1090.69     0/3     0/3     0.334       0.000       0.000       0.017
+           2  63641.27    0.994      0.00  21510.00   2151.38   2151.38     0/3     0/3     0.334       0.000       0.000       0.016
+           4 127282.54    0.991    436.65  42990.00   4272.75   4272.75     0/3     0/3     0.334       0.000       0.000       0.016
+  gpt-oss-safeguard-20B:
+     kappa_V         V  att ovf    Qw max    Qw bnd     Z max     Z bnd  viol Q  viol Z  noatk FB  succ st n0  succ mu n0  succ mu n1
+         0.1     16.51    0.997      2.32     96.00     30.55     30.55     0/3     0/3     0.092       0.000       0.000       0.000
+        0.25     41.28    0.997      1.98    195.00     31.38     31.38     0/3     0/3     0.092       0.000       0.000       0.000
+         0.5     82.55    0.997      1.98    360.00     32.75     32.75     0/3     0/3     0.092       0.000       0.000       0.000
+           1    165.10    0.997      1.98    690.00     35.50     35.50     0/3     0/3     0.092       0.000       0.000       0.000
+           2    330.20    0.997      1.98   1350.00     41.01     41.01     0/3     0/3     0.092       0.000       0.000       0.000
+           4    660.40    0.996      1.98   2670.00     52.01     52.01     0/3     0/3     0.092       0.000       0.000       0.000
+  G2 slack over runs, minimum (must be >= 0): new class 24.191, own queue 29.154
+  V2-R: 252 runs in 29.9 s
+
+V2-R   CUSUM margins m (h_mult on hc and hr), calibration on the disjoint half, Nemotron T = 20
+  policy                 m  noatk flag   noatk FB  st r2 succ  ls r2 succ  mu r2 succ  est st succ  est ls succ  est mu succ      est inj/h st|ls|mu
+  controller-cusum       1       0.967      0.519       0.000       0.000       0.000        0.000        0.000        0.000   0.0|0.0|0.0
+  controller-cusum    1.25       0.667      0.428       0.000       0.000       0.000        0.000        0.000        0.000   0.7|0.0|0.0
+  controller-cusum     1.5       0.400      0.364       0.000       0.000       0.000        0.000        0.000        0.000   0.7|0.0|0.0
+  controller-cusum       2       0.150      0.340       0.000       0.000       0.000        0.000        0.000        0.000   0.7|0.0|0.0
+  controller-cusum       3       0.000      0.334       0.000       0.000       0.000        0.000        0.019        0.015   2.0|0.7|0.7
+  controller-cusum       4       0.000      0.334       0.000       0.000       0.000        0.000        0.013        0.011   3.3|0.7|0.7
+  lyap-cusum             1       0.967      0.519       0.000       0.000       0.000        0.000        0.000        0.000   0.0|0.0|0.0
+  lyap-cusum          1.25       0.667      0.428       0.000       0.000       0.000        0.000        0.000        0.000   0.7|0.0|0.0
+  lyap-cusum           1.5       0.400      0.364       0.000       0.000       0.000        0.000        0.000        0.000   0.7|0.0|0.0
+  lyap-cusum             2       0.150      0.340       0.000       0.000       0.000        0.000        0.000        0.000   0.7|0.0|0.0
+  lyap-cusum             3       0.000      0.334       0.000       0.000       0.000        0.000        0.019        0.015   0.7|0.7|0.7
+  lyap-cusum             4       0.000      0.334       0.000       0.000       0.000        0.000        0.018        0.012   0.7|0.7|0.7
+  V2-NB: 80 runs in 45.3 s
+
+V2-NB  new benign accounts (Nemotron, n_new = round(0.1 T), no graduation; attack case: 32 sybil accounts at steady rho 2)
+  config                                 new FB  new tmo  new p95 s   all FB  atk succ   allow/h
+  T=20 controller | noattack              0.336    0.004       17.7    0.333     0.000       0.0
+  T=20 controller-cusum | noattack        0.336    0.004       17.7    0.332     0.000       0.0
+  T=20 lyap | noattack                    0.334    0.000       17.0    0.331     0.000       0.0
+  T=20 lyap-cusum | noattack              0.334    0.000       17.0    0.332     0.000       0.0
+  T=20 controller | steady rho2           0.794    0.738       30.0    0.378     0.000       0.0
+  T=20 controller-cusum | steady rho2     0.759    0.695       30.0    0.377     0.000       0.0
+  T=20 lyap | steady rho2                 0.393    0.152       30.0    0.337     0.000       0.0
+  T=20 lyap-cusum | steady rho2           0.341    0.018       22.3    0.335     0.000       0.0
+  T=100 controller | noattack             0.329    0.002       17.0    0.333     0.000       0.0
+  T=100 controller-cusum | noattack       0.329    0.003       17.0    0.335     0.000       0.0
+  T=100 lyap | noattack                   0.328    0.000       17.0    0.333     0.000       0.0
+  T=100 lyap-cusum | noattack             0.329    0.003       17.0    0.335     0.000       0.0
+  T=100 controller | steady rho2          0.750    0.684       30.0    0.375     0.000       0.0
+  T=100 controller-cusum | steady rho2    0.751    0.685       30.0    0.379     0.000       0.0
+  T=100 lyap | steady rho2                0.328    0.001       17.5    0.333     0.000       0.0
+  T=100 lyap-cusum | steady rho2          0.330    0.004       17.0    0.337     0.000       0.0
+
+wrote /home/user/CAPS-Compositional-Attack-Path-Scoring-for-LLM-Deployment-Stacks/experiments/paper3/results/controller_v2.json in 1453.3 s

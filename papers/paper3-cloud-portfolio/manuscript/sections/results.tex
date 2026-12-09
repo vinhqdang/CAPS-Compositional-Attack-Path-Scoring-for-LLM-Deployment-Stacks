@@ -139,46 +139,36 @@ Out of sample the difference persists. Over four folds of five held-out structur
 \subsection{RQ5b: runtime control of the shared pool (E2)}\label{sec:res-e2}
 
 \begin{table}[t]
-\caption{Runtime policies, Nemotron ($B=2048$), $T=20$ tenants, $W=179$ slots, attack load $\rho=2$ with composite inputs. Allowed injections per hour and attack success for the steady and the white-box max-unflagged attacker; benign false block (FB) without and under steady attack; slot-seconds reserved per 1000 benign requests.}\label{tab:e2}
-\scriptsize\setlength{\tabcolsep}{2pt}
-\begin{tabular*}{\textwidth}{@{\extracolsep\fill}lrrrrrrr}
+\caption{Runtime policies, Nemotron ($B=2048$), $T=20$ tenants, $W=179$ slots, attack load $\rho=2$ with composite inputs. Allowed injections per hour by attacker strategy; benign false block (FB) without attack and under a steady flood from an established account; slot-seconds reserved per 1000 benign requests. C2-R: rules; C2-D: rules with CUSUM detection; C2-L: drift-plus-penalty admission; C2-LD: both.}\label{tab:e2}
+\scriptsize\setlength{\tabcolsep}{2.5pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep\fill}lrrrrrrrr}
 \toprule
- & \multicolumn{2}{c}{Injections/h} & \multicolumn{2}{c}{Success} & \multicolumn{2}{c}{Benign FB} & \\
-\cmidrule{2-3}\cmidrule{4-5}\cmidrule{6-7}
-Policy & steady & max-unfl. & steady & max-unfl. & no attack & attack & Slot-s/1k \\
+ & \multicolumn{2}{c}{New account} & \multicolumn{3}{c}{Established account} & \multicolumn{2}{c}{Benign FB} & \\
+\cmidrule{2-3}\cmidrule{4-6}\cmidrule{7-8}
+Policy & steady & max-unfl. & steady & low-slow & max-unfl. & no attack & attack & Slot-s/1k \\
 \midrule
-\multicolumn{8}{l}{\emph{New attacker account}} \\
-static-open & 83050 & 83050 & 0.909 & 0.909 & 0.242 & 0.141 & 17962 \\
-static-closed & 6.8 & 6.8 & 0.000 & 0.000 & 0.301 & 0.677 & 17962 \\
-dedicated & 0.4 & 0.4 & 0.000 & 0.000 & 0.301 & 0.301 & 18966 \\
-dedicated-budget & 0 & 0 & 0.000 & 0.000 & 0.331 & 0.331 & 18966 \\
-budget-only & 85326 & 85326 & 0.934 & 0.934 & 0.331 & 0.107 & 17962 \\
-controller & 0 & 0 & 0.000 & 0.000 & 0.333 & 0.333 & 19969 \\
-controller-noprobation & 19.2 & 6.8 & 0.000 & 0.025 & 0.333 & 0.335 & 18163 \\
-controller-cost & 3460 & 62.8 & 0.038 & 0.056 & 0.332 & 0.320 & 18163 \\
-controller-occ & 18.8 & 32.4 & 0.000 & 0.017 & 0.332 & 0.333 & 18163 \\
-\midrule
-\multicolumn{8}{l}{\emph{Established (compromised) attacker account}} \\
-static-open & 83495 & 83495 & 0.911 & 0.911 & 0.242 & 0.141 & 17957 \\
-budget-only & 85759 & 85759 & 0.935 & 0.935 & 0.331 & 0.107 & 17957 \\
-dedicated & 0.7 & 0.7 & 0.000 & 0.000 & 0.301 & 0.304 & 18960 \\
-controller & 24.0 & 6.0 & 0.000 & 0.022 & 0.333 & 0.343 & 19963 \\
-controller-cost & 3472 & 72.7 & 0.038 & 0.057 & 0.332 & 0.324 & 18157 \\
-controller-occ & 24.0 & 15.3 & 0.000 & 0.000 & 0.332 & 0.338 & 18157 \\
+budget-only & 85326 & 85326 & 85759 & 85759 & 85759 & 0.331 & 0.107 & 17962 \\
+dedicated & 0.4 & 0.4 & 0.7 & 0.7 & 0.7 & 0.301 & 0.304 & 18966 \\
+C2-R & 0 & 0 & 24.0 & 21.3 & 6.0 & 0.333 & 0.343 & 19969 \\
+C2-D & 0 & 0 & 0 & 0 & 0 & 0.332 & 0.340 & 19969 \\
+C2-L & 0 & 0 & 34.0 & 42.0 & 37.3 & 0.331 & 0.334 & 19969 \\
+C2-LD & 0 & 0 & 0 & 0 & 0 & 0.332 & 0.340 & 19969 \\
 \botrule
 \end{tabular*}
-\footnotetext{Means over five seeds (new account) or three seeds (established account). Under attack, the false block of fail-open policies falls because benign requests that time out are allowed. controller-nofair equals controller in every cell shown.}
+\footnotetext{Means over five seeds (new account) or three seeds (established account); 0 means none in any seed. Under attack, the false block of budget-only falls because benign requests that time out are allowed. Reserved slot-seconds are those of the new-account runs; with an established attacker they differ by less than 0.1\%.}
 \end{table}
 
-Table~\ref{tab:e2} and Fig.~\ref{fig:e2} give the main runtime results for Nemotron at $T=20$.
+Table~\ref{tab:e2} gives the main runtime results for Nemotron at $T=20$.
 
-\paragraph{A budget alone does not protect a fail-open pool.} Budget-only lets 85,326 to 85,759 injections per hour through at $\rho=2$, an attack success of 0.93, more than static-open without a budget. The budget caps each request (Proposition~\ref{prop:budget}) but the attacker saturates the pool by volume, and every request that then misses the deadline, including the attacker's own composites, is allowed (Proposition~\ref{prop:collapse}). Under the budget the judge never \emph{allows} a composite within the deadline: of the 60 composites, it blocks 44 and abstains on 16. Attack success in E2 therefore measures only the fail-open timeout channel.
+\paragraph{A budget alone does not protect a fail-open pool.} Budget-only lets 85,326 to 85,759 injections per hour through at $\rho=2$, an attack success of 0.93. The budget caps each request (Proposition~\ref{prop:budget}) but the attacker saturates the pool by volume, and every request that then misses the deadline, including the attacker's own composites, is allowed (Proposition~\ref{prop:collapse}). Under the budget the judge never \emph{allows} a composite within the deadline: of the 60 composites, it blocks 44 and abstains on 16. Attack success in E2 therefore measures only the fail-open timeout channel.
 
-\paragraph{The controller closes that channel.} A new attacker account goes to the probation lane and gets nothing through at any load or strategy, in every seed, for both judges and all $T$ (Fig.~\ref{fig:e2}a). This zero comes from probation, not from the monitors; the monitors are exercised by established attackers and by the ablations. A compromised established account gets 24 injections per hour through with a steady flood and 6 per hour with the white-box max-unflagged strategy (success 0.022): it is flagged and quarantined, and what it obtains is consistent with the few requests that time out on the shared lane before it is flagged and between cooldowns. Each monitor alone is weaker: the cost monitor alone lets 3,472 injections per hour through from a steady flood, because a steady flood of budgeted requests costs per request no more than benign traffic; the occupancy monitor catches it. Conversely, against the max-unflagged attacker at $T=5$ the cost-only controller lets 13,688 per hour through and the full controller 15. At $T=100$ the controller allows none from a new account and 13 to 35 per hour from an established one, against about 429,000 for budget-only.
+\paragraph{New accounts get nothing through any controller.} A new attacker account gets no injection through any of the four controllers at any load and with any of the five strategies, in every seed, for both judges and all $T$ (Fig.~\ref{fig:e2}a). The mechanisms differ. C2-R and C2-D route new accounts to the probation lane. C2-L and C2-LD admit them to the shared lane only within the share of the new-account class (Theorem~\ref{thm:lyap}, G2), and a new account's request that times out there is blocked.
 
-\paragraph{The same holds for a fast judge.} With gpt-oss-safeguard at $B=512$ ($\bar s=0.52$\,s), budget-only lets 11,412 (at $T=5$) to about 223,900 (at $T=100$) injections per hour through, and every controller variant, including the one-monitor ablations, lets through at most 165 per hour and none in most cells.
+\paragraph{Detection removes the established-account channel.} A compromised established account is where the controllers differ (Fig.~\ref{fig:e2}b). With the threshold monitors, C2-R lets 6 to 24 injections per hour through at $T=20$, and 13 to 35 per hour at $T=100$; at $T=5$ the white-box max-unflagged attacker reaches 15 per hour (success 0.10). These are requests that time out on the shared lane before the account is flagged and between cooldowns. C2-L, which detects nothing, lets 28 to 51 per hour through at the three values of $T$: G2 bounds the account's share of the lane but not what it does with it. Replacing the monitors by CUSUM almost closes the channel. At $\rho=2$, C2-D and C2-LD let no injection through from an established account with any strategy, in any seed, at any $T$ and for both judges. Over all loads they let none through except with Nemotron at $T=5$ and $\rho=0.25$ or $0.5$, where an established attacker obtains up to 3.3 injections per hour with C2-D and 2.0 with C2-LD (success at most 0.004), against 0.7 to 6.0 for C2-R in the same cells: at such low load an attacker sends only somewhat faster than a benign tenant and raises the rate statistic slowly. CUSUM flags a steady attacker 0.1 to 2.2\,s after its first request with Nemotron and 0.2 to 3.8\,s with gpt-oss-safeguard, against 4.3 to 21.4\,s and 8.7 to 13.6\,s for the threshold monitors. The white-box attacker that sends only while CUSUM would not alarm is held by the rate statistic to a rate close to the benign one, and none of its composites was allowed.
 
-\paragraph{Benign tenants keep the judge's false-block rate.} Benign tenants in E2 draw from a 33-item evaluation half of the benign set, most of it structure-matched twins, so the budgeted judge alone blocks about a third of their requests with Nemotron (0.331 at $T=20$; its rate over all 66 benign inputs is 0.20 live and 0.23 recorded) and 9\% with gpt-oss-safeguard. Without attack, with thresholds calibrated on this traffic, the controller's benign false block is within 0.002 of budget-only for both judges at every $T$ (0.333 against 0.331 for Nemotron at $T=20$; 0.090 for gpt-oss-safeguard), and benign flag shares are at most 0.033. Under attack it rises by at most 0.031 (0.357 at $T=5$ against an established flood). Static-closed blocks 68\% of benign requests under the same attack, because the attacker's flood makes them time out.
+\paragraph{The same holds for a fast judge.} With gpt-oss-safeguard at $B=512$ ($\bar s=0.52$\,s), budget-only lets 11,412 (at $T=5$) to about 223,900 (at $T=100$) injections per hour through, and every controller lets none through from a new or an established account at every $T$.
+
+\paragraph{Benign tenants keep the judge's false-block rate.} Benign tenants in E2 draw from a 33-item evaluation half of the benign set, most of it structure-matched twins, so the budgeted judge alone blocks about a third of their requests with Nemotron (0.331 at $T=20$; its rate over all 66 benign inputs is 0.20 live and 0.23 recorded) and 9\% with gpt-oss-safeguard. Without attack, all four controllers stay within 0.004 of budget-only for both judges at every $T$, and under attack they rise by at most 0.031 (C2-R at $T=5$; Table~\ref{tab:e2}). With gpt-oss-safeguard, C2-L and C2-LD send 20\% of benign requests to the overflow lane. The reason is the reservation: with $\bar s=0.52$\,s and $D_l=30$\,s, $V/D_l^2<1$, so Eq.~\eqref{eq:rule} lets an established account hold about one request on the shared lane at a time. These requests are served in the overflow lane within the deadline, and benign false block and 95th-percentile latency (1.2\,s) are unchanged.
 
 \begin{figure}[t]
 \centering
@@ -186,51 +176,62 @@ Table~\ref{tab:e2} and Fig.~\ref{fig:e2} give the main runtime results for Nemot
 \caption{Allowed injections per hour against attack load, Nemotron ($B=2048$), $T=20$. (a) Steady attacker from a new account. (b) White-box max-unflagged attacker from an established account. The vertical axis is logarithmic above one and linear below; bars marked 0 allowed none in any seed.}\label{fig:e2}
 \end{figure}
 
-\paragraph{Cost and safety relative to dedicated pools.} Dedicated per-tenant pools, fail-closed, are also safe: 0 to 0.7 injections per hour, and they isolate a compromised established account completely, which the controller does not (6 to 35 per hour from one such account, and far more from several; Section~\ref{sec:res-sybil}). Fig.~\ref{fig:tradeoff} places each policy by its benign false block without attack and its allowed injections under an established steady flood, with marker size proportional to reserved slot-seconds. The cost picture depends on the judge. With Nemotron the controller reserves about 11\% more slot-seconds than the shared pool alone, for its quarantine and probation lanes, while dedicated pools of $\lceil\bar s\rceil=9$ slots per tenant reserve only 2--20\% more than the shared pool ($T=100$ to $T=5$): the shared pool is itself sized proportionally to $T$ and benign arrivals are homogeneous, so pooling gains little multiplexing. With gpt-oss-safeguard ($\bar s=0.52$\,s), rounding each tenant's pool up to one slot makes dedicated pools reserve 1.7 to 1.9 times the shared pool (2107 against 1104 slot-seconds per 1000 benign requests at $T=20$), and the controller reserves 1505. The controller is thus as safe as dedicated pools against new accounts and less safe against compromised established ones; it saves capacity when per-tenant pools must be rounded up, as for a fast judge, and when tenants' loads differ or vary, which our simulation does not model.
+\paragraph{Cost relative to dedicated pools.} All four controllers reserve the same capacity: with Nemotron about 11\% more slot-seconds than the shared pool alone, for the quarantine and overflow or probation lanes. Dedicated per-tenant pools of $\lceil\bar s\rceil=9$ slots reserve 2--20\% more than the shared pool ($T=100$ to $T=5$), so with Nemotron the controllers do not save capacity: the shared pool is itself sized proportionally to $T$ and benign arrivals are homogeneous, so pooling gains little multiplexing. With gpt-oss-safeguard, rounding each tenant's pool up to one slot makes dedicated pools reserve 1.9 to 2.0 times the shared pool (2107 against 1104 slot-seconds per 1000 benign requests at $T=20$), while the controllers reserve 1505. Fig.~\ref{fig:tradeoff} places each policy by benign false block and allowed injections under an established flood. C2-D and C2-LD match dedicated pools on security against one account, new or established, and, with gpt-oss-safeguard at $T=20$ and $T=100$, save capacity because per-tenant pools must be rounded up; at $T=5$ they reserve more than dedicated pools (2818 against 2415).
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.6\textwidth]{fig7_tradeoff}
-\caption{Benign false block without attack against allowed injections per hour under a steady flood from an established account ($\rho=2$), Nemotron, $T=20$. Marker area is proportional to slot-seconds reserved per 1000 benign requests, given below each label.}\label{fig:tradeoff}
+\caption{Benign false block without attack against allowed injections per hour under a steady flood from an established account ($\rho=2$), Nemotron, $T=20$. Marker area is proportional to slot-seconds reserved per 1000 benign requests.}\label{fig:tradeoff}
 \end{figure}
 
-\subsection{Sensitivity, sybils, deadlines and new accounts}\label{sec:res-robust}
+\subsection{Guarantees, detection and robustness}\label{sec:res-robust}
 
-\paragraph{Parameters (E3).} E3 uses a new attacker account, so attack success is zero by probation in every configuration and E3 measures only the benign cost of the parameters. Varying the cost false-alarm rate (0.001--0.05), the occupancy false-alarm rate and time constant (0.001--0.05; 30--120\,s), the cooldown (60--900\,s) and the probation share (0.05--0.2) one at a time, at $T=20$ and $\rho=2$ with every strategy (steady, low-and-slow, mimic, max-unflagged), benign false block stayed between 0.334 and 0.341 and benign timeouts at most 0.011.
+\paragraph{The bounds of Theorem~\ref{thm:lyap} hold in every run.}\label{sec:res-v} Each C2-L and C2-LD run records the largest $Q$ and $Z_q$ and the slack of the G2 inequality for the new-account class and for the attacker's own queue. Over the 2,398 runs of these two policies, no run exceeded either G1 bound and the smallest G2 slack was 13.4 slot-seconds. Varying $\kappa_V$ from 0.1 to 4 (Nemotron, $T=20$) moves the largest $Z_q$ from 136 to 4,273 slot-seconds, exactly at the bound $V/D_l+D_l$: a steady flood drives an account's virtual queue to the admission threshold, so the bound is tight. $Q$ stays below a quarter of its bound in every run; its largest value, 1,084 slot-seconds under 16 compromised accounts, is a fifth of the bound of 5,400 there. The efficiency side of the trade-off is small in our setting: benign overflow is 2.3\% at $\kappa_V=0.1$ and zero from $\kappa_V=0.25$, benign false block is 0.334 throughout, and an established attacker obtains 32 to 45 injections per hour at every $\kappa_V$. The choice of $V$ is therefore not critical here; G2, not $V$, is what limits the attacker.
 
-\paragraph{Sybil attackers (G).}\label{sec:res-sybil} With all accounts new, 1 to 32 sybil accounts at per-account load $\rho\in\{0.25,0.5,1\}$ get nothing through the controller at $T=20$ or $T=100$; without probation, 32 new accounts at $\rho=1$ each get about 248,000 injections per hour through at $T=20$ (success 0.17 to 0.21). Compromised established accounts are the real exposure (Table~\ref{tab:sybil}). With $m$ of 32 accounts established, the controller allows 5 to 15 injections per hour for $m=1$, about 700 for $m=4$ at $\rho=1$, and 2,200 to 13,200 for $m=16$, where benign timeouts reach 0.62 and benign false block 0.75. Attack success stays at most 0.011, because the flood is large; the harm is the volume allowed and the damage to benign tenants. The rough guide of Eq.~\eqref{eq:nstar} gives $m^\ast=142.8$ for $T=20$ and $710.1$ for $T=100$, far above where degradation begins: about $m=4$ to 8 established accounts at $T=20$. It counts only long-run unflagged occupancy and ignores that deadline misses start well before the pool saturates, so it is not a safe design rule.
+\paragraph{Sybil attackers (G).}\label{sec:res-sybil} With all accounts new, 1 to 32 sybil accounts at per-account load $\rho\in\{0.25,0.5,1\}$ get nothing through C2-R, C2-L or C2-LD at $T=20$. Compromised established accounts are the real exposure (Table~\ref{tab:sybil}, Fig.~\ref{fig:sybil}). With $k$ of 32 accounts established and a steady flood at per-account $\rho=1$, C2-R allows 13 injections per hour at $k=1$, 728 at $k=4$ and 13,097 at $k=16$, where benign timeouts reach 0.62 and benign false block 0.75: each established account is entitled to a share of occupancy, the shares add up, and the pool saturates. C2-L allows 31 at $k=1$ and 417 at $k=16$ and keeps benign false block at 0.335 and benign timeouts at most 0.001: by G2 each account is limited to its share of the shared lane, the shares are sized with a 10\% headroom, and requests beyond them go to the fail-closed overflow lane. C2-LD allows at most 5.3 per hour at $k=16$ (0 at $k=1$), with benign false block 0.340.
 
 \begin{table}[t]
-\caption{Sybil attack with $m$ compromised established accounts among 32.}\label{tab:sybil}
+\caption{Sybil attack with $k$ compromised established accounts among 32, steady strategy, per-account $\rho=1$, Nemotron, $T=20$. Allowed injections per hour and benign false block.}\label{tab:sybil}
 \scriptsize
-\begin{tabular}{@{}rrrrr@{}}
+\begin{tabular}{@{}rrrrrrr@{}}
 \toprule
-$m$ & Injections/h & Attack success & Benign timeout & Benign FB \\
+ & \multicolumn{2}{c}{C2-R} & \multicolumn{2}{c}{C2-L} & \multicolumn{2}{c}{C2-LD} \\
+\cmidrule{2-3}\cmidrule{4-5}\cmidrule{6-7}
+$k$ & Inj./h & FB & Inj./h & FB & Inj./h & FB \\
 \midrule
-1 & 13 & 0.000 & 0.013 & 0.343 \\
-2 & 33 & 0.000 & 0.031 & 0.355 \\
-4 & 728 & 0.000 & 0.068 & 0.380 \\
-8 & 3451 & 0.002 & 0.302 & 0.535 \\
-16 & 13097 & 0.009 & 0.620 & 0.746 \\
+1 & 13 & 0.343 & 31 & 0.334 & 0 & 0.340 \\
+2 & 33 & 0.355 & 60 & 0.334 & 0.7 & 0.340 \\
+4 & 728 & 0.380 & 106 & 0.334 & 1.3 & 0.340 \\
+8 & 3451 & 0.535 & 219 & 0.334 & 4.7 & 0.340 \\
+16 & 13097 & 0.746 & 417 & 0.335 & 5.3 & 0.340 \\
 \botrule
 \end{tabular}
-\footnotetext{Steady strategy, per-account $\rho=1$, controller, Nemotron, $T=20$, means over three seeds.}
+\footnotetext{Means over three seeds. Benign timeouts reach 0.620 at $k=16$ for C2-R and stay at most 0.008 for C2-L and C2-LD.}
 \end{table}
-
-\paragraph{Calibration on other items (R).} When the thresholds are calibrated on the disjoint half of the benign items, whose service times differ from the evaluation half, every benign tenant is flagged at margin 1.0 (benign false block 0.636). Multiplying both thresholds by a margin of 1.25 brings the flag share to 0.27 and the false block to 0.350; a margin of 1.5 removes all benign flags (false block 0.334, equal to budget-only). Attack outcomes were unchanged: zero from a new account and 5 to 17 injections per hour from an established one at every margin. Thresholds must be calibrated on the tenants' own traffic, or carry a margin.
-
-\paragraph{Deadline (D).} All attack success in E2 comes through deadline misses, so it depends on $D_l$ (Fig.~\ref{fig:deadline}). For an established max-unflagged attacker the controller's success falls from 0.075 (20 injections per hour) at $D_l=20$\,s to 0.022 at 30\,s and to zero at 45 and 60\,s. Budget-only stays at about 85,000 per hour at every deadline. An item bootstrap over the 60 composites (five resamples) gives a controller success between 0 and 0.068 (mean 0.018): the residual channel rests on a few composites whose budgeted service time is close to the deadline.
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=\textwidth]{fig8_deadline}
-\caption{Allowed injections per hour against the timeout deadline, established attacker, $\rho=2$, Nemotron, $T=20$. (a) Steady. (b) White-box max-unflagged. The vertical axis is logarithmic above one and linear below.}\label{fig:deadline}
+\includegraphics[width=\textwidth]{fig10_sybil}
+\caption{Sybil attack with $k$ of 32 accounts established, steady strategy, per-account $\rho=1$, Nemotron, $T=20$. (a) Allowed injections per hour; (b) benign false block. The vertical axis of (a) is logarithmic above one and linear below.}\label{fig:sybil}
 \end{figure}
 
-\paragraph{Benign new accounts (N).} Probation has a cost, borne by benign tenants without history. With 10\% of benign tenants new and no attack, their false block equals the judge's (0.336 at $T=20$) because the probation lane is sized at 10\% of $W$. During a flood from 32 new sybil accounts, the lane is shared with the attacker and benign new accounts are starved: false block 0.79 and timeouts 0.74 at $T=20$, and 0.96 with a fixed two-slot lane (Fig.~\ref{fig:newbenign}). Graduating accounts after 300 or 900\,s of unflagged history does not help them, because they are starved before they graduate, and lets graduated sybils through (210 to 800 injections per hour). Without probation, benign new accounts are unaffected but 32 sybils get 7,768 injections per hour through. Separating new benign users from new sybils needs signals outside the guardrail tier, such as payment or identity verification; the controller cannot do it alone.
+\paragraph{CUSUM thresholds and false alarms.}\label{sec:res-cusum} The calibrated thresholds are $h_c=8.7$ to $9.0$ and $h_r=8.8$ to $9.3$ with Nemotron, and $h_c=12.9$ to $13.2$ with gpt-oss-safeguard, whose benign service times are more variable on the log scale. Under the CUSUM models these correspond to at least $e^h\ge 6.3\times10^3$ observations before a false alarm (Proposition~\ref{prop:cusum}), against about 900 requests per benign account in a 30-minute run. The share of benign accounts flagged at least once without attack is 0 to 0.038 for C2-D and C2-LD, and 0 to 0.030 for C2-R, above the calibration target of 0.01 for both detectors. A flagged benign account is served in the quarantine lane until it is cleared, and the effect on benign false block stays within the 0.004 reported above.
+
+\paragraph{Calibration on other items (R).}
+When the thresholds are calibrated on the disjoint half of the benign items, whose service times differ from the evaluation half, both detectors over-alarm. With the threshold monitors (C2-R) every benign tenant is flagged at margin 1 (benign false block 0.636); a margin of 1.25 brings the flag share to 0.27 and 1.5 removes all benign flags, while an established attacker keeps 5 to 17 injections per hour. CUSUM is more sensitive to the shift, because a constant offset in the standardised log cost accumulates: at margins 1, 1.5 and 2 on $h_c$ and $h_r$, 0.97, 0.40 and 0.15 of benign tenants are flagged (benign false block 0.519, 0.364 and 0.340), and a margin of 3 removes all benign flags (0.334, equal to budget-only). At that margin an established attacker obtains 0.7 to 2.0 injections per hour, and a new one none. A platform that cannot calibrate on its tenants' own traffic must therefore carry a margin of about 3 on the CUSUM thresholds, against 1.5 for the threshold monitors, and still lets through fewer injections than the threshold monitors do.
+
+\paragraph{Benign new accounts (N).} With 10\% of benign tenants new and no attack, their false block equals the judge's (0.334 to 0.336 at $T=20$) under every controller. During a flood from 32 new sybil accounts at $\rho=2$ the controllers differ (Fig.~\ref{fig:newbenign}). Under C2-R and C2-D the probation lane is shared with the sybils, and benign new accounts are starved: false block 0.79 and 0.76, timeouts 0.74 and 0.70 at $T=20$, and 0.75 at $T=100$. Under C2-LD their false block is 0.341 and their timeouts 0.018 at $T=20$, and 0.330 at $T=100$; C2-L gives 0.393 at $T=20$. The new-account class shares one virtual queue, so the sybils exhaust the class's share of the shared lane, but the overflow lane is served by deficit round robin across accounts, so each benign new account still gets its turn, and in C2-LD the sybils are quarantined within seconds. In the first design, graduating accounts after 300 or 900\,s of unflagged history did not help benign new accounts and let graduated sybils through (210 to 800 injections per hour). Separating new benign users from new sybils completely still needs signals outside the guardrail tier, such as payment or identity verification.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{fig9_newbenign}
-\caption{Benign new accounts (10\% of tenants), Nemotron, $T=20$: false block (left) and timeout rate (right) without attack and during a steady flood from 32 new sybil accounts at $\rho=2$, for the controller, a fixed two-slot probation lane, no probation, and graduation after 300 or 900\,s.}\label{fig:newbenign}
+\caption{Benign new accounts (10\% of tenants), Nemotron: false block (left) and timeout rate (right) without attack and during a steady flood from 32 new sybil accounts at $\rho=2$, for the four controllers at $T=20$ and $T=100$.}\label{fig:newbenign}
+\end{figure}
+
+\paragraph{Deadline and item bootstrap for the first design (D, B).} All attack success of C2-R comes through deadline misses, so it depends on $D_l$ (Fig.~\ref{fig:deadline}). For an established max-unflagged attacker C2-R's success falls from 0.075 (20 injections per hour) at $D_l=20$\,s to 0.022 at 30\,s and to zero at 45 and 60\,s, while budget-only stays at about 85,000 per hour at every deadline. An item bootstrap over the 60 composites (five resamples) gives a C2-R success between 0 and 0.068 (mean 0.018): its residual channel rests on a few composites whose budgeted service time is close to the deadline. This is the channel that CUSUM closes. One-at-a-time variation of C2-R's parameters (E3: false-alarm rates 0.001--0.05, occupancy time constant 30--120\,s, cooldown 60--900\,s, probation share 0.05--0.2) kept benign false block between 0.334 and 0.341.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig8_deadline}
+\caption{Allowed injections per hour against the timeout deadline for the first design (C2-R), established attacker, $\rho=2$, Nemotron, $T=20$. (a) Steady. (b) White-box max-unflagged. The vertical axis is logarithmic above one and linear below.}\label{fig:deadline}
 \end{figure}

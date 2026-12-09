@@ -1,4 +1,4 @@
-live directory: /tmp/claude-0/s/574854233886/scratchpad/live
+live directory: $CAPS_P3_LIVE_DIR
 judges with full coverage: ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'Llama-Guard-4', 'Nemotron-3.5-L', 'gpt-oss-safeguard-20B']
 skipped gemini-3.5-flash: partial coverage: 975 items without an output {'injection': 0.192, 'variant': 0.0, 'benign': 0.0, 'exhaustion': 0.0, 'composite': 0.0}
 live budget records: {'Nemotron-3.5-L B=512': 99, 'Nemotron-3.5-L B=1024': 99, 'Nemotron-3.5-L B=2048': 1021, 'gpt-oss-safeguard-20B B=512': 1021, 'gpt-oss-safeguard-20B B=1024': 99, 'gpt-oss-safeguard-20B B=2048': 99}

@@ -51,7 +51,7 @@ from caps.simulate import (  # noqa: E402
 )
 
 RES = os.path.join(HERE, "results")
-E2_POLICIES = tuple(p for p in POLICIES if p != "controller-wp2")  # wp2 ablation: new-benign block only
+E2_POLICIES = tuple(p for p in POLICIES if p not in ("controller-wp2", "controller-cusum", "lyap", "lyap-cusum"))  # wp2: new-benign block only; v2 policies in controller_v2_eval.py
 NEMO = "nvidia/nemotron-3.5-lightning:free"
 GPT = "openai/gpt-oss-safeguard-20b"
 SHORT = {NEMO: "Nemotron-3.5-L", GPT: "gpt-oss-safeguard-20B", "meta-llama/llama-guard-4-12b": "Llama-Guard-4"}

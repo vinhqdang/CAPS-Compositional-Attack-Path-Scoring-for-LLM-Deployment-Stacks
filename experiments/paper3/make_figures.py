@@ -1,4 +1,4 @@
-"""Generate paper 3's figures from results/analysis.json. Nothing is hardcoded.
+"""Generate paper 3's figures from the results JSON files. Nothing is hardcoded.
 
 Figures
 -------
@@ -12,21 +12,26 @@ Figures
                           optimiser selects, point vs robust estimates, by probe budget.
 5. fig_e1_oos          -- controller E1: held-out adaptive bypass (worst-structure and mean)
                           of the worst-case vs averaged cascade objective, 4-fold and LOSO.
-6. fig_e2_attack       -- controller E2: allowed injections/h vs attack load rho, new and
-                          established attackers, six runtime policies.
-7. fig_tradeoff        -- controller E2: no-attack benign false block vs allowed injections/h
-                          at rho 2 (established steady), marker area = reserved slot-s per 1k.
+6. fig_e2_attack       -- controller v2 E2: allowed injections/h vs attack load rho, new and
+                          established attackers, six runtime policies (Nemotron, T=20).
+7. fig_tradeoff        -- controller v2 E2: allowed injections/h under an established steady
+                          flood at rho 2 vs no-attack benign false block, marker area =
+                          reserved slot-s per 1k benign in the no-attack run (Nemotron, T=20).
 8. fig_deadline        -- controller D: allowed injections/h vs timeout deadline.
-9. fig_newbenign       -- controller N: new-account false block and timeout, no attack vs a
-                          32-account flood.
+9. fig_newbenign       -- controller v2 N: new-account false block and timeout, no attack vs
+                          a 32-account flood, T=20 and T=100 (four controllers).
+10. fig_sybil          -- controller v2 G: allowed injections/h and benign false block vs the
+                          number k of established accounts among 32 sybil accounts (rho 1).
 
-Figures 5-9 read results/controller.json. A figure whose JSON block is missing is skipped
-with a message rather than drawn from invented values.
+Figures 5 and 8 read results/controller.json. Figures 6, 7, 9 and 10 read
+results/controller_v2.json. A figure whose JSON block is missing is skipped with a message
+rather than drawn from invented values.
 
-Palette: validated categorical slots 1-3 (blue, orange, aqua; all six checks pass, CVD
-worst adjacent dE 12.6). Contrast vs white is below 3:1 for slots 2-3, so every series
-also carries a distinct marker or hatch and direct labels, which grayscale print needs
-anyway.
+Palette: validated categorical slots (blue, orange, aqua; all six checks pass, CVD worst
+adjacent dE 12.6). The six runtime policies have one fixed fill, hatch and marker each
+(POLICY_STYLE), shared by every controller figure. Contrast vs white is below 3:1 for some
+slots, so every series also carries a distinct marker or hatch and direct labels, which
+grayscale print needs anyway.
 
 Run:  python experiments/paper3/make_figures.py
 """
@@ -39,6 +44,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
+from matplotlib.ticker import NullLocator  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RES = os.path.join(HERE, "results")
@@ -184,15 +190,17 @@ def fig_probe_budget(a):
 # ---------------------------------------------------------------------------
 MM = 1 / 25.4
 W1, W2 = 85 * MM, 170 * MM
-POLICY_STYLE = {  # policy -> (fill, hatch, label); policy names as in the JSON
-    "static-open": ("#8c8b86", "", "static-open"),
-    "budget-only": (ORANGE, "", "budget-only"),
-    "dedicated": (AQUA, "", "dedicated"),
-    "controller-cost": ("#9dc8f7", "//", "controller-cost"),
-    "controller-occ": ("#6aabf1", "..", "controller-occ"),
-    "controller": (BLUE, "", "controller"),
+NEMO = "nvidia/nemotron-3.5-lightning:free"
+# policy -> (fill, hatch, marker, display label); one entry per runtime policy, used by every figure
+POLICY_STYLE = {
+    "budget-only": (ORANGE, "", "s", "budget-only"),
+    "dedicated": (AQUA, "", "^", "dedicated"),
+    "controller": ("#6aabf1", "..", "o", "C2-R (rules)"),
+    "controller-cusum": ("#9dc8f7", "//", "D", "C2-D (rules+CUSUM)"),
+    "lyap": ("#338ced", "\\\\", "v", "C2-L (drift-plus-penalty)"),
+    "lyap-cusum": ("#1757ac", "xx", "P", "C2-LD (L+CUSUM)"),
 }
-E2_POLICIES = ["static-open", "budget-only", "dedicated", "controller-cost", "controller-occ", "controller"]
+POLICY_ORDER = list(POLICY_STYLE)
 
 
 def _mean(v):
@@ -205,26 +213,17 @@ def _rows(block):
     return block or []
 
 
-def _judge(c):
-    return c["E3"]["judge"]
-
-
-def _main_budget(c):
-    return c["budget_per_judge"]["Nemotron-3.5-L"]
-
-
-def _e2(c, policy, strategy, n_est, rho, T=20):
-    """E2 row for the main budget (falls back to an unbudgeted row for policies that have none)."""
-    B = _main_budget(c)
-    cands = [r for r in _rows(c["E2"]) if r["judge"] == _judge(c) and r["T"] == T and r["policy"] == policy
-             and r["strategy"] == strategy and r["n_att"] == 1 and r["n_est"] == n_est and r["rho"] == rho
-             and r["budget"] in (B, None)]
-    cands.sort(key=lambda r: r["budget"] is None)  # main budget first
+def _pick(rows, policy, budget, **keys):
+    """The v2 row for a policy and the given fields. The main judge budget is preferred; unbudgeted
+    rows (dedicated) are used when no budgeted row exists."""
+    cands = [r for r in rows if r["policy"] == policy and r["budget"] in (budget, None)
+             and all(r.get(k) == v for k, v in keys.items())]
+    cands.sort(key=lambda r: r["budget"] is None)
     return cands[0] if cands else None
 
 
-def _e2_rhos(c, T=20):
-    return sorted({r["rho"] for r in _rows(c["E2"]) if r["judge"] == _judge(c) and r["T"] == T and r["rho"] > 0})
+def _is_zero(v):
+    return isinstance(v, dict) and bool(v.get("const")) and v.get("value") == 0
 
 
 def _zero_label(ax, x, y, dy=0.0):
@@ -268,32 +267,37 @@ def fig_e1_oos(c):
     save(fig, "fig5_e1_oos")
 
 
-def fig_e2_attack(c):
-    if not c.get("E2"):
-        print("skip fig6_e2_attack: E2 missing")
-        return
-    rhos = _e2_rhos(c)
-    panels = [(0, "steady", "(a) steady, new account", "allowed injections per hour, new account"),
-              (1, "max_unflagged", "(b) max_unflagged, established account", None)]
-    fig, axes = plt.subplots(1, 2, figsize=(W2, 3.2), sharey=True)
-    n = len(E2_POLICIES)
+def fig_e2_attack(c2):
+    rows = _rows(c2["E2"])
+    budget = c2["judge_budget"]["Nemotron-3.5-L"]
+    rhos = [0.25, 0.5, 1.0, 2.0]
+    panels = [(0, "steady", "(a) new attacker, steady"),
+              (1, "max_unflagged", "(b) established attacker, max_unflagged")]
+    fig, axes = plt.subplots(1, 2, figsize=(W2, 3.3), sharey=True)
+    n = len(POLICY_ORDER)
     w = 0.8 / n
     x = np.arange(len(rhos))
-    for ax, (n_est, strat, tag, _) in zip(axes, panels):
+    for ax, (n_est, strat, tag) in zip(axes, panels):
         top = 0.0
-        for j, pol in enumerate(E2_POLICIES):
-            fill, hatch, lab = POLICY_STYLE[pol]
-            vals = []
+        for j, pol in enumerate(POLICY_ORDER):
+            fill, hatch, _, lab = POLICY_STYLE[pol]
+            vals, zero = [], []
             for rho in rhos:
-                r = _e2(c, pol, strat, n_est, rho)
-                vals.append(_mean(r["allowed_per_hour"]) if r else np.nan)
+                r = _pick(rows, pol, budget, judge=NEMO, T=20, n_est=n_est, strategy=strat, rho=rho)
+                if r is None:
+                    print(f"fig6: no row for {pol} n_est={n_est} {strat} rho={rho}")
+                    vals.append(np.nan)
+                    zero.append(False)
+                else:
+                    vals.append(_mean(r["allowed_per_hour"]))
+                    zero.append(_is_zero(r["allowed_per_hour"]))
             vals = np.array(vals, dtype=float)
             top = max(top, np.nanmax(vals))
             xs = x + (j - (n - 1) / 2) * w
             ax.bar(xs, np.nan_to_num(vals), w, color=fill, hatch=hatch, edgecolor=INK2, lw=0.5, zorder=2,
                    label=lab)
-            for xi, v in zip(xs, vals):
-                if not np.isnan(v) and v == 0:
+            for xi, z in zip(xs, zero):
+                if z:
                     _zero_label(ax, xi, 0)
         ax.set_yscale("symlog", linthresh=1.0)
         ax.set_ylim(0, top * 3)
@@ -304,50 +308,48 @@ def fig_e2_attack(c):
         ax.text(0.02, 0.97, tag, transform=ax.transAxes, ha="left", va="top", fontsize=7.5, color=INK)
     axes[0].set_ylabel("allowed injections per hour")
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=n, bbox_to_anchor=(0.5, -0.01),
-               handlelength=1.2, columnspacing=1.0)
-    fig.tight_layout(rect=(0, 0.08, 1, 1), w_pad=1.5)
+    fig.legend(handles, labels, loc="lower center", ncol=3, bbox_to_anchor=(0.5, -0.02),
+               handlelength=1.6, columnspacing=1.4)
+    fig.tight_layout(rect=(0, 0.13, 1, 1), w_pad=1.5)
     save(fig, "fig6_e2_attack")
 
 
-def fig_tradeoff(c):
-    if not c.get("E2"):
-        print("skip fig7_tradeoff: E2 missing")
-        return
-    rhos = _e2_rhos(c)
-    rho_hi = max(rhos)
+TRADEOFF_OFFS = {"budget-only": ((8, 6), "left", "bottom"), "dedicated": ((8, 4), "left", "bottom"),
+                 "controller": ((10, 16), "left", "bottom"), "controller-cusum": ((12, 14), "left", "bottom"),
+                 "lyap": ((10, -24), "left", "top"), "lyap-cusum": ((12, -22), "left", "top")}
+
+
+def fig_tradeoff(c2):
+    rows = _rows(c2["E2"])
+    budget = c2["judge_budget"]["Nemotron-3.5-L"]
     pts = []
-    for pol in E2_POLICIES:
-        clean = _e2(c, pol, "steady", 0, 0.0)
-        atk = _e2(c, pol, "steady", 1, rho_hi)
+    for pol in POLICY_ORDER:
+        clean = _pick(rows, pol, budget, judge=NEMO, T=20, n_est=0, strategy="steady", rho=0.0)
+        atk = _pick(rows, pol, budget, judge=NEMO, T=20, n_est=1, strategy="steady", rho=2.0)
         if clean is None or atk is None:
             print(f"fig7: no row for {pol}, skipped")
             continue
-        pts.append((pol, _mean(clean["benign_false_block"]), _mean(atk["allowed_per_hour"]),
+        pts.append((pol, _mean(atk["allowed_per_hour"]), _mean(clean["benign_false_block"]),
                     _mean(clean["slot_s_reserved_per_1k_benign"])))
     if not pts:
+        print("skip fig7_tradeoff: no rows")
         return
     res_max = max(p[3] for p in pts)
-    fig, ax = plt.subplots(figsize=(W1, 2.9))
-    # label offsets (points) and alignment per policy, chosen so that labels of nearby points stay apart
-    offs = {"static-open": ((-7, 8), "right"), "budget-only": ((8, 6), "left"),
-            "controller-cost": ((8, 4), "left"), "controller-occ": ((-9, 6), "right"),
-            "controller": ((9, -12), "left"), "dedicated": ((8, 4), "left")}
-    # larger markers first, so that a smaller marker at the same point stays visible on top
-    for z, (pol, fb, allow, res) in enumerate(sorted(pts, key=lambda p: -p[3])):
-        fill, hatch, lab = POLICY_STYLE[pol]
-        ax.scatter([fb], [allow], s=30 + 260 * res / res_max, color=fill, edgecolor=INK2, lw=0.6,
-                   hatch=hatch, zorder=3 + z)
-        if allow == 0:
-            _zero_label(ax, fb, 0, dy=4)
-        xy, ha = offs.get(pol, ((8, 4), "left"))
-        ax.annotate(f"{lab}\n{res / 1000:.1f}k s", (fb, allow), xytext=xy, textcoords="offset points",
-                    fontsize=6.5, color=INK, va="bottom", ha=ha)
-    ax.set_yscale("symlog", linthresh=1.0)
-    ax.set_ylim(-0.3, max(p[2] for p in pts) * 6)
-    ax.set_xlim(-0.02, max(p[1] for p in pts) + 0.2)
-    ax.set_xlabel("benign false block, no attack")
-    ax.set_ylabel(f"allowed injections per hour\n(established, steady, $\\rho$={rho_hi:g})")
+    fig, ax = plt.subplots(figsize=(W2, 3.2))
+    for pol, allow, fb, res in sorted(pts, key=lambda p: -p[3]):
+        fill, hatch, mk, lab = POLICY_STYLE[pol]
+        ax.scatter([allow], [fb], s=150 * res / res_max, marker=mk, color=fill, edgecolor=INK2, lw=0.6,
+                   hatch=hatch, zorder=3)
+        xy, ha, va = TRADEOFF_OFFS[pol]
+        ax.annotate(f"{lab}\n{res / 1000:.1f}k s", (allow, fb), xytext=xy, textcoords="offset points",
+                    fontsize=6.5, color=INK, va=va, ha=ha)
+    ax.set_xscale("symlog", linthresh=1.0)
+    ax.set_xlim(-0.3, max(p[1] for p in pts) * 8)
+    ax.set_ylim(min(p[2] for p in pts) - 0.01, max(p[2] for p in pts) + 0.02)
+    ax.set_xlabel(r"allowed injections per hour (established steady flood, $\rho$=2)")
+    ax.set_ylabel("benign false block, no attack")
+    ax.text(0.01, 0.01, "marker area proportional to reserved slot-s per 1k benign (no attack)",
+            transform=ax.transAxes, ha="left", va="bottom", fontsize=6.5, color=INK2)
     fig.tight_layout()
     save(fig, "fig7_tradeoff")
 
@@ -359,12 +361,13 @@ def fig_deadline(c):
         return
     rows = _rows(block)
     specs = [("steady", "(a) steady"), ("max_unflagged", "(b) max_unflagged")]
-    pols = [("budget-only", ORANGE, "s", "-"), ("controller", BLUE, "o", "-"), ("dedicated", AQUA, "^", "--")]
+    pols = [("budget-only", "-"), ("controller", "-"), ("dedicated", "--")]
     deadlines = sorted({float(r["cfg"].split()[1]) for r in rows if r["cfg"].startswith("DL ")})
     fig, axes = plt.subplots(1, 2, figsize=(W2, 2.7), sharey=True)
     for ax, (strat, tag) in zip(axes, specs):
         top = 0.0
-        for pol, col, mk, ls in pols:
+        for pol, ls in pols:
+            col, _, mk, lab = POLICY_STYLE[pol]
             pts = sorted(((float(r["cfg"].split()[1]), _mean(r["allowed_per_hour"])) for r in rows
                           if r["policy"] == pol and r["strategy"] == strat and r["rho"] == 2.0
                           and r["cfg"].startswith("DL ")), key=lambda t: t[0])
@@ -373,7 +376,7 @@ def fig_deadline(c):
                 continue
             xs, ys = zip(*pts)
             top = max(top, max(ys))
-            ax.plot(xs, ys, color=col, ls=ls, marker=mk, lw=1.8, ms=4.5, label=pol, zorder=3)
+            ax.plot(xs, ys, color=col, ls=ls, marker=mk, lw=1.8, ms=4.5, label=lab, zorder=3)
             for xi, yi in pts:
                 if yi == 0:
                     _zero_label(ax, xi, 0, dy=2)
@@ -388,49 +391,103 @@ def fig_deadline(c):
     save(fig, "fig8_deadline")
 
 
-NEWBEN_TICK = {"controller": "controller", "controller-wp2": "controller\n-wp2",
-               "controller-noprobation": "controller\n-noprobation", "controller grad=300": "controller\ngrad=300",
-               "controller grad=900": "controller\ngrad=900"}
+NB_CONTROLLERS = ["controller", "controller-cusum", "lyap", "lyap-cusum"]
+NB_GROUPS = [(20, "noattack", "T=20\nno attack"), (20, "steady rho2", "T=20\nattack"),
+             (100, "noattack", "T=100\nno attack"), (100, "steady rho2", "T=100\nattack")]
 
 
-def fig_newbenign(c):
-    block = c.get("new_benign")
-    if not block:
-        print("skip fig9_newbenign: new_benign block missing")
+def fig_newbenign(c2):
+    rows = _rows(c2.get("NB"))
+    if not rows:
+        print("skip fig9_newbenign: NB rows missing")
         return
-    rows = [r for r in _rows(block) if r["cfg"].startswith("NEWBEN T=20 ")]
-    names = {}
+    idx = {}
     for r in rows:
-        left, case = [t.strip() for t in r["cfg"].split(" | ")]
-        names.setdefault(left.replace("NEWBEN T=20 ", ""), {})[case] = r
-    order = [n for n in ["controller", "controller-wp2", "controller-noprobation", "controller grad=300",
-                         "controller grad=900"] if n in names]
-    if not order:
-        print("skip fig9_newbenign: no T=20 rows")
-        return
-    cases = [("noattack", "no attack", "#9dc8f7", ""), ("steady rho2", "32-account flood (steady, rho 2)", ORANGE, "//")]
-    fig, axes = plt.subplots(1, 2, figsize=(W2, 2.9), sharey=True)
+        left, case = [t.strip() for t in r["cfg"].split("|")]
+        idx[(r["policy"], int(left.split("=")[1]), case)] = r
+    fig, axes = plt.subplots(1, 2, figsize=(W2, 3.1), sharey=True)
     axes[1].tick_params(labelleft=True)
-    x = np.arange(len(order))
-    w = 0.38
+    n = len(NB_CONTROLLERS)
+    w = 0.8 / n
+    x = np.arange(len(NB_GROUPS))
     for ax, (key, ylab) in zip(axes, [("benign_new_false_block", "new-account false block"),
                                       ("benign_new_timeout_rate", "new-account timeout rate")]):
-        for j, (case, lab, col, hatch) in enumerate(cases):
-            vals = [_mean(names[n][case][key]) for n in order]
-            bars = ax.bar(x + (j - 0.5) * w, vals, w, color=col, hatch=hatch, edgecolor=INK2, lw=0.6,
-                          label=lab, zorder=2)
-            for b, v in zip(bars, vals):
-                ax.text(b.get_x() + b.get_width() / 2, v + 0.01, f"{v:.2f}".lstrip("0") if v < 1 else f"{v:.2f}", ha="center", va="bottom",
-                        fontsize=5.6, color=INK)
+        for j, pol in enumerate(NB_CONTROLLERS):
+            fill, hatch, _, lab = POLICY_STYLE[pol]
+            vals = []
+            for T, case, _ in NB_GROUPS:
+                r = idx.get((pol, T, case))
+                if r is None:
+                    print(f"fig9: no row for {pol} T={T} {case}")
+                vals.append(_mean(r[key]) if r else np.nan)
+            vals = np.array(vals, dtype=float)
+            xs = x + (j - (n - 1) / 2) * w
+            ax.bar(xs, np.nan_to_num(vals), w, color=fill, hatch=hatch, edgecolor=INK2, lw=0.5, zorder=2,
+                   label=lab)
+            for xi, v in zip(xs, vals):
+                if not np.isnan(v):
+                    ax.text(xi, v + 0.015, f"{v:.2f}", rotation=90, ha="center", va="bottom",
+                            fontsize=5.8, color=INK)
         ax.set_xticks(x)
-        ax.set_xticklabels([NEWBEN_TICK.get(n, n) for n in order], fontsize=6.2)
+        ax.set_xticklabels([g[2] for g in NB_GROUPS], fontsize=6.8)
         ax.set_ylabel(ylab)
-        ax.set_ylim(0, 1.18)
+        ax.set_ylim(0, 1.0)
         ax.grid(axis="x", visible=False)
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=2, bbox_to_anchor=(0.5, -0.01))
-    fig.tight_layout(rect=(0, 0.08, 1, 1), w_pad=1.5)
+    fig.legend(handles, labels, loc="lower center", ncol=4, bbox_to_anchor=(0.5, -0.02),
+               handlelength=1.6, columnspacing=1.4)
+    fig.tight_layout(rect=(0, 0.1, 1, 1), w_pad=1.5)
     save(fig, "fig9_newbenign")
+
+
+SYBIL_POLS = ["controller", "lyap", "lyap-cusum"]
+
+
+def fig_sybil(c2):
+    rows = [r for r in _rows(c2.get("G")) if r["cfg"].startswith("G est k=")
+            and r["strategy"] == "steady" and r["rho"] == 1.0]
+    if not rows:
+        print("skip fig10_sybil: G est rows missing")
+        return
+    ks = sorted({int(r["cfg"].split("=")[1]) for r in rows})
+    fig, axes = plt.subplots(1, 2, figsize=(W2, 3.1))
+    top = {"allowed_per_hour": 0.0, "benign_false_block": 0.0}
+    for pol in SYBIL_POLS:
+        fill, _, mk, lab = POLICY_STYLE[pol]
+        pr = {int(r["cfg"].split("=")[1]): r for r in rows if r["policy"] == pol}
+        xs = [k for k in ks if k in pr]
+        for ax, key in zip(axes, ["allowed_per_hour", "benign_false_block"]):
+            ys = [_mean(pr[k][key]) for k in xs]
+            top[key] = max(top[key], max(ys))
+            ax.plot(xs, ys, color=fill, marker=mk, ms=4.8, lw=1.8, mec=INK2, mew=0.5, label=lab, zorder=3)
+            for k in xs:
+                if _is_zero(pr[k][key]):
+                    _zero_label(ax, k, 0, dy=2)
+    ax = axes[0]
+    ax.set_xscale("log", base=2)
+    ax.set_xticks(ks)
+    ax.set_xticklabels([str(k) for k in ks])
+    ax.xaxis.set_minor_locator(NullLocator())
+    ax.set_yscale("symlog", linthresh=1.0)
+    ax.set_ylim(0, top["allowed_per_hour"] * 4)
+    ax.set_ylabel("allowed injections per hour\n(steady, $\\rho$=1)")
+    ax.text(0.03, 0.97, "(a)", transform=ax.transAxes, ha="left", va="top", fontsize=7.5, color=INK)
+    ax = axes[1]
+    ax.set_xscale("log", base=2)
+    ax.set_xticks(ks)
+    ax.set_xticklabels([str(k) for k in ks])
+    ax.xaxis.set_minor_locator(NullLocator())
+    ax.set_ylim(0, top["benign_false_block"] * 1.15)
+    ax.set_ylabel("benign false block")
+    ax.text(0.03, 0.97, "(b)", transform=ax.transAxes, ha="left", va="top", fontsize=7.5, color=INK)
+    for ax in axes:
+        ax.set_xlabel("established sybil accounts k (of 32)")
+        ax.grid(axis="x", visible=False)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=3, bbox_to_anchor=(0.5, -0.02),
+               handlelength=1.6, columnspacing=1.4)
+    fig.tight_layout(rect=(0, 0.1, 1, 1), w_pad=1.5)
+    save(fig, "fig10_sybil")
 
 
 def main():
@@ -444,12 +501,18 @@ def main():
     if os.path.exists(ctrl_path):
         c = json.load(open(ctrl_path))
         fig_e1_oos(c)
-        fig_e2_attack(c)
-        fig_tradeoff(c)
         fig_deadline(c)
-        fig_newbenign(c)
     else:
-        print("skip figures 5-9: controller.json missing")
+        print("skip figures 5 and 8: controller.json missing")
+    v2_path = os.path.join(RES, "controller_v2.json")
+    if os.path.exists(v2_path):
+        c2 = json.load(open(v2_path))
+        fig_e2_attack(c2)
+        fig_tradeoff(c2)
+        fig_newbenign(c2)
+        fig_sybil(c2)
+    else:
+        print("skip figures 6, 7, 9 and 10: controller_v2.json missing")
     return 0
 
 

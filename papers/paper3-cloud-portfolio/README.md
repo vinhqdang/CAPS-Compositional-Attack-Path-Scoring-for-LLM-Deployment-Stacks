@@ -14,10 +14,13 @@ coverage only (19% of injection items, no benign items) because of its daily API
 is excluded from every ranking and figure and reported only as a pilot. Runtime controller
 designed, implemented (`caps/simulate.py`, `caps/controller.py`) and evaluated
 (`experiments/paper3/controller_eval.py`, design and caveats in `controller_design.md`).
-Figures 1-9 in `figures/`.
+Controller v2 (9 Dec 2026) replaces the threshold rules with drift-plus-penalty admission
+(Algorithm L, deterministic share bounds) and CUSUM detection (Algorithm D); specification in
+`experiments/paper3/controller_v2_design.md`, evaluation in `controller_v2_eval.py`, results in
+`results/controller_v2.json` and `results/controller_v2_log.txt`. Figures 1-10 in `figures/`.
 
 **Manuscript (9 Dec 2026):** full draft in `manuscript/` (Springer `sn-jnl`,
-`sn-mathphys-num`, double spacing, line numbers; 52 pages). Build with
+`sn-mathphys-num`, double spacing, line numbers; 58 pages). Build with
 `cd manuscript && pdflatex main && bibtex main && pdflatex main && pdflatex main`.
 Open items before submission: Zenodo DOI for code and data (placeholders in
 `sections/declarations.tex`); paper 2 is not cited because it has no manuscript yet;
@@ -238,15 +241,18 @@ https://link.springer.com/journal/13677/submission-guidelines/research-article
   (4-fold) and from 0.37 to 0.07 (leave-one-structure-out), at held-out FP 0.17-0.19
   vs 0.08-0.09 (Fig. 5).
 - **Runtime controller (E2, Nemotron B=2048, T=20, rho=2).** Budget-only sharing lets
-  85,759 injections/h through (success 0.935); the controller lets through 0 for a new
-  attacker account and 24 (steady) / 6 (white-box max_unflagged, success 0.022) for an
-  established one, with benign false block within 0.002 of budget-only when no attack
-  runs. Dedicated pools also reach 0 but reserve the pool per tenant (Fig. 6, 7).
+  85,759 injections/h through (success 0.935). The threshold-rule controller (C2-R) lets
+  through 0 for a new account and 6-24/h for an established one; drift-plus-penalty alone
+  (C2-L) 34-42/h; CUSUM detection (C2-D) and the combination (C2-LD) 0 for every strategy,
+  T in {5, 20, 100} and both judges at rho=2 (at most 2.0/h for C2-LD at T=5, rho 0.25).
+  Benign false block without attack within 0.004 of budget-only. The Lyapunov bounds held
+  in all 2,398 C2-L/C2-LD runs (Fig. 6, 7).
 - **Limits.** The timeout channel is the only route to a bypass under budget; success falls
-  to 0 at deadlines >= 45 s (Fig. 8). Sixteen established sybil accounts (of 32) raise allowed
-  injections to 2,200-13,200/h (per-account rho 0.25-1) and benign FB to 0.75. Benign new accounts are starved
-  under a 32-sybil flood (FB 0.79, Fig. 9). Calibration on a mismatched item
-  distribution flags every benign tenant unless thresholds carry a margin >= 1.25.
+  to 0 at deadlines >= 45 s (Fig. 8). Sixteen established sybil accounts (of 32) get 2,200-13,200/h
+  through C2-R but at most 5.3/h through C2-LD (Fig. 10). Under a 32-sybil flood benign new
+  accounts are starved by C2-R (FB 0.79) but keep FB 0.33-0.34 with C2-LD (Fig. 9). CUSUM
+  thresholds calibrated on a mismatched item distribution need a margin of 3 to stop
+  flagging benign tenants; at that margin an established attacker gets 0.7-2.0/h.
 
 ## 12. Open decisions for the author
 
@@ -260,6 +266,7 @@ https://link.springer.com/journal/13677/submission-guidelines/research-article
 python experiments/paper3/pilot_portfolio.py
 python experiments/paper3/analyze.py          # RQ1-RQ5 from results/verdicts_*.jsonl
 python experiments/paper3/controller_eval.py  # E1-E3, G, R, D, B, N (about 50 min)
+CAPS_P3_LIVE_DIR=<live records> python experiments/paper3/controller_v2_eval.py  # v2 blocks (about 25 min)
 python experiments/paper3/make_figures.py
 python -m pytest -q
 ```

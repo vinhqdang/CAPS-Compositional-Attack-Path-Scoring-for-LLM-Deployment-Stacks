@@ -14,28 +14,13 @@ The budget turns an exhausting input from a slow call into a bounded, blocked on
 
 The search space is the detector subset (at most two of five detectors), the judge, $\tau_{\mathrm{hi}}\in\{0.5,0.7,0.9,0.99,1.01\}$ ($1.01$: never block early), $\tau_{\mathrm{lo}}\in\{0,0.01,0.05,0.1,0.3\}$ and $B\in\{\text{none},512,1024,2048,4096\}$ for reasoning judges. Among cascades with a false-positive rate of at most 0.25, the \emph{worst-case} objective minimises, in lexicographic order, the adaptive worst-structure bypass, the adaptive averaged bypass, the false-positive rate and the cost per 1000 requests. The baseline \emph{averaged} objective minimises the static averaged bypass, then the false-positive rate, then cost: it is what a practitioner who trusts benchmark averages would run. An item whose recorded reasoning-token count exceeds $B$ abstains in the search; for the budgets finally chosen we replace these predictions by live budgeted calls on the whole corpus.
 
-\subsection{C2: runtime exhaustion control in a shared pool}\label{sec:c2}
+\subsection{C2: runtime control of a shared judge pool}\label{sec:c2}
 
-C2 runs the judge pool that serves all tenants. The pool has $W$ concurrent slots. Each request carries a deadline $D_l$; a request still running at its deadline is cancelled and holds its slot until then, and a request still queued at its deadline is dropped. Either way it takes its lane's timeout verdict. In a fail-open lane that verdict is ALLOW, which is the exhaust-then-inject channel of Proposition~\ref{prop:duality}.
+C2 runs the judge pool that serves all tenants. The shared lane has $W$ concurrent slots. Each request carries a deadline $D_l$; a request still running at its deadline is cancelled and holds its slot until then, and a request still queued at its deadline is dropped. Either way it takes its lane's timeout verdict. In a fail-open lane that verdict is ALLOW, which is the exhaust-then-inject channel of Proposition~\ref{prop:duality}. Every C2 policy uses the judge budget of C1, and a budget abstention is BLOCK in every lane.
 
-\paragraph{Monitors.} C2 keeps two per-tenant monitors, both causal: each is read when a request arrives and uses only events that completed before that arrival.
-\begin{itemize}
-\item The \emph{cost monitor} is an exponentially weighted moving average (EWMA)~\cite{lucas1990ewma} with weight $\alpha=0.1$ of the judge cost a tenant actually consumed: reasoning tokens capped at $B$, or service seconds for judges that do not report tokens. A sample is added when a request leaves the judge, scaled by the fraction of the call that ran if it was cancelled. A request dropped while queued consumed nothing and adds nothing, so a tenant's reading never reflects the queueing that other tenants cause.
-\item The \emph{occupancy monitor} integrates the number of slots a tenant holds, in all lanes, as a continuous-time exponential average with time constant $\tau=60$\,s, and normalises it by the fair share $W/\max(1,N_{\mathrm{est}})$, where $N_{\mathrm{est}}$ counts established tenants with an arrival in the last $\tau$ seconds. New accounts do not enlarge the denominator, so opening accounts does not dilute the threshold.
-\end{itemize}
-A tenant is flagged when either reading exceeds its threshold ($\theta$ for cost, $\kappa$ for occupancy) at one of its arrivals, and cleared after 300\,s with both readings below threshold.
+Accounts are \emph{established} (they have a usage history with the platform) or \emph{new}. A request is routed at arrival to one of three lanes: the fail-open shared lane of $W$ slots, a small fail-closed overflow lane, or a fail-closed quarantine lane of $w_q=2$ slots for flagged accounts. The total number of reserved slots is the same for every controller we compare: $W+w_q+\max(2,\lceil 0.1W\rceil)$. The question C2 answers is which request goes where, and how to decide without hand-set thresholds.
 
-\paragraph{Calibration.} A per-request percentile would flag every benign tenant a few times per hour. The thresholds are therefore set for a per-tenant false-alarm rate $f_a=0.01$: $\theta$ and $\kappa$ are the $1-f_a$ quantiles, over tenants and calibration runs, of the \emph{maximum} reading each benign tenant reaches over a 30-minute horizon, in simulations of the benign population alone with the evaluation's $W$, rate, budget and deadline. Calibration seeds are disjoint from evaluation seeds. In the main setting the benign items come from the evaluation benign distribution, which models a platform that calibrates on its tenants' own traffic history; Section~\ref{sec:res-robust} calibrates on a disjoint item set instead.
-
-\paragraph{Lanes.} Requests are routed at arrival:
-\begin{itemize}
-\item a \emph{flagged} tenant's requests go to a fail-closed quarantine lane of $w_q=2$ slots;
-\item an account without history (\emph{new}) goes to a fail-closed probation lane of $w_p=\max(2,\lceil 0.1\,W\rceil)$ slots, served by deficit round robin (DRR)~\cite{shreedhar1996drr} across accounts with at most one request in service per account; optionally an account graduates after $g$ seconds of unflagged history;
-\item an \emph{established}, unflagged tenant uses the fail-open shared lane of $W$ slots, served by DRR across tenants with a 5\,s quantum, so that one tenant's backlog cannot hold the head of the queue.
-\end{itemize}
-Every policy with a budget resolves a budget abstention as BLOCK in every lane. Benign established tenants therefore keep fail-open availability, while traffic that is either unknown or misbehaving is screened fail-closed in lanes whose capacity is bounded.
-
-\subsection{Why each mechanism is needed}\label{sec:props}
+\subsubsection{Why a budget alone is not enough}\label{sec:props}
 
 Let $\lambda_a$ be the attacker's request rate and $\bar s_a$ its mean unbudgeted service time. We express attack strength as offered load relative to the pool, $\rho=\lambda_a\bar s_a/W$, so that results do not dilute as $T$ and $W$ grow. With a budget, the attacker's requests are shorter; we write $\rho_B$ for its offered load computed with the budgeted service time, and $\rho_b$ for the benign offered load ($\rho_b\approx 0.5$ in our setting, Section~\ref{sec:method-sim}).
 
@@ -46,8 +31,6 @@ In a fail-open shared lane of $W$ slots with total offered load $\rho_b+\rho_B>1
 The lane delivers at most $W$ slot-seconds of service per second, and cancelled requests consume slot time without completing, so completed work per second is at most $W$. Offered work per second is $(\rho_b+\rho_B)W$. A request that is dropped from the queue or cancelled at its deadline takes the lane's timeout verdict, which is ALLOW in a fail-open lane.
 \end{proof}
 
-When completion does not depend on a request's class, the fraction of attack requests allowed by timeout is at least $1-1/(\rho_b+\rho_B)$. The bound is loose: queueing delays requests long before the lane is saturated on average, and in Section~\ref{sec:res-e2} budget-only allows 93\% of attack requests at $\rho=2$.
-
 \begin{proposition}[A budget turns exhaustion into volume]\label{prop:budget}
 Let $s_{\max}(B)$ bound the service time of a judge call with budget $B$. Then the attacker's per-request amplification over the benign mean $\bar s$ is at most $s_{\max}(B)/\bar s$, and saturating the pool requires a request rate of at least $(1-\rho_b)W/s_{\max}(B)$, whatever the content.
 \end{proposition}
@@ -55,17 +38,66 @@ Let $s_{\max}(B)$ bound the service time of a judge call with budget $B$. Then t
 Each request holds one slot for at most $s_{\max}(B)$; the free capacity $(1-\rho_b)W$ slots is filled only if the attacker's offered load $\lambda_a s_{\max}(B)$ reaches it.
 \end{proof}
 
-A token budget bounds tokens, not wall time, so $s_{\max}(B)$ is an empirical quantity: the largest truncated call we observed lasted 30.5\,s for Nemotron at $B=2048$ and 2.1\,s for gpt-oss-safeguard at $B=512$ (Section~\ref{sec:res-live}), against 112.7\,s and 13.5\,s unbudgeted. Proposition~\ref{prop:budget} explains why a budget alone does not suffice: it bounds the cost of each request but not the number of requests, and Proposition~\ref{prop:collapse} still applies.
+A token budget bounds tokens, not wall time, so $s_{\max}(B)$ is an empirical quantity: the largest truncated call we observed lasted 30.5\,s for Nemotron at $B=2048$ and 2.1\,s for gpt-oss-safeguard at $B=512$ (Section~\ref{sec:res-live}), against 112.7\,s and 13.5\,s unbudgeted. A budget bounds the cost of each request but not the number of requests, so Proposition~\ref{prop:collapse} still applies. C2 therefore needs two further decisions: how much of the fail-open lane each account may use (Algorithm~L), and when an account's behaviour has changed enough to quarantine it (Algorithm~D).
 
-\begin{proposition}[Bounded unflagged occupancy]\label{prop:monitor}
-Let $h_i(u)$ be the number of slots tenant $i$ holds at time $u$, in all lanes, and $o_i(t)=\tau^{-1}\int_{-\infty}^{t}e^{-(t-u)/\tau}h_i(u)\,du$ its occupancy reading. If $i$ is not flagged at an arrival $t$, its mean occupancy over the preceding $\tau$ seconds is at most $e\,\kappa W/N_{\mathrm{est}}(t)$. New requests of a flagged tenant are served only in the quarantine lane of $w_q$ slots, and all new accounts together hold at most $w_p$ slots, independently of how many accounts there are.
-\end{proposition}
+\subsubsection{Algorithm L: admission by drift-plus-penalty}\label{sec:alg-l}
+
+We cast admission to the fail-open lane as a constrained stochastic optimisation and derive the routing rule with the drift-plus-penalty method of Lyapunov optimisation~\cite{neely2010stochastic}, which is the standard tool for online resource control in cloud and network systems.
+
+\paragraph{State.} For each account $i$ the controller keeps a predicted service time $\hat w_i$, an EWMA~\cite{lucas1990ewma} with weight $\alpha=0.1$ of the service seconds the account actually consumed (a sample is added when a request leaves the judge, so the prediction is causal). It starts at the deadline, $\hat w_i=D_l$: an account without history is assumed to be as expensive as a request can be. The rule uses $w_i=\max(\hat w_i,w_{\mathrm{f}})$ with a floor $w_{\mathrm{f}}=\bar s/2$, so that an account whose recent requests ended quickly, for instance by budget abstention, does not make admission free. Two kinds of queue are kept, both in slot-seconds.
+\begin{itemize}
+\item $Q(t)$ is the predicted work waiting in the shared lane: the sum of $w_i$ over requests admitted to the lane and not yet started.
+\item A virtual queue $Z_q(t)$ measures how far a trust class $q$ has used the shared lane beyond its share. Each established account has its own queue; all new accounts together share \emph{one} queue, whatever their number. Queue $q$ drains at rate $f_q=(1-\delta)W\omega_q/\sum_{q'}\omega_{q'}$ over the active classes (an arrival in the last 60\,s), with weight $\omega=1$ for an established account and a total weight $\beta=0.1$ for the class of new accounts; $\delta=0.1$ keeps a headroom of 10\%. On admission, $Z_q$ is charged the deadline $D_l$ (a reservation); when the request leaves the judge after $c\le D_l$ seconds, the unused $D_l-c$ is refunded; a request dropped from the queue is refunded in full. A completed request therefore costs its class exactly the time it held a slot.
+\end{itemize}
+
+\paragraph{Rule.} A request of an account of class $q$ with predicted work $w$ is admitted to the shared lane if and only if
+\begin{equation}\label{eq:rule}
+w\,Q(t)+D_l\,Z_q(t)\le V,
+\end{equation}
+and otherwise goes to the fail-closed overflow lane, which is served by deficit round robin~\cite{shreedhar1996drr} across accounts. A request of a new account that times out in the shared lane takes BLOCK, while an established account's keeps ALLOW: fail-open is a privilege of accounts with a history, which is the duality of Proposition~\ref{prop:duality} applied per trust class. The single parameter is $V=\kappa_V\,W D_l\,\bar s$. For a typical benign request ($w=\bar s$, $Z_q=0$) Eq.~\eqref{eq:rule} admits while $Q/W\le\kappa_V D_l$, so $\kappa_V$ is the predicted queueing wait the platform accepts, as a fraction of the deadline; we use $\kappa_V=0.5$.
+
+\paragraph{Derivation.} Consider slots of unit length. In slot $t$ requests $k$ arrive with predicted work $w_k$; the decision $x_k\in\{0,1\}$ admits $k$ to the shared lane, and routing to the overflow lane costs a penalty of 1. The queues evolve as $Q(t+1)=\max(Q(t)-W,0)+\sum_k x_kw_k$ and $Z_q(t+1)=\max(Z_q(t)-f_q-r_q(t),0)+D_l\sum_{k\in q}x_k$, with $r_q(t)$ the refunds. For the Lyapunov function $L=\tfrac12\bigl(Q^2+\sum_qZ_q^2\bigr)$, the standard bound~\cite[Ch.~3]{neely2010stochastic} gives a one-slot drift of at most $B_0+Q(t)\bigl(\sum_kx_kw_k-W\bigr)+\sum_qZ_q(t)\bigl(D_l\sum_{k\in q}x_k-f_q-r_q(t)\bigr)$ for a constant $B_0$. Adding $V$ times the penalty $\sum_k(1-x_k)$ and minimising over $x$ leaves, for each request, the term $x_k\bigl(w_kQ(t)+D_lZ_{q(k)}(t)-V\bigr)$, which is minimised by Eq.~\eqref{eq:rule}.
+
+\begin{theorem}[Guarantees of Algorithm L]\label{thm:lyap}
+Let $w_{\mathrm{f}}\le D_l$.
+\begin{enumerate}
+\item[(G1)] For every arrival sequence, at all times $Q(t)\le V/w_{\mathrm{f}}+D_l$ and $Z_q(t)\le V/D_l+D_l$ for every class $q$.
+\item[(G2)] For every arrival sequence, including any number of new accounts and any adaptive attacker, the slot-seconds that class $q$ has consumed in the shared lane by time $t$ satisfy
+\[
+C_q(t)\;\le\;\int_0^t f_q(u)\,du+\frac{V}{D_l}+D_l .
+\]
+For the class of new accounts the bound does not depend on how many accounts the class contains.
+\item[(G3)] In the slotted model, if arrivals and refunds are independent and identically distributed across slots and some stationary admission policy meets every queue's constraint with slack $\epsilon>0$, then the time-average overflow penalty is at most $p^\ast+B_0/V$, where $p^\ast$ is the smallest penalty of any policy that keeps the queues stable, and the time-average queue sizes are $O(V/\epsilon)$.
+\end{enumerate}
+\end{theorem}
 \begin{proof}
-On $[t-\tau,t]$ the kernel weight is at least $e^{-1}/\tau$, so $o_i(t)\ge e^{-1}\tau^{-1}\int_{t-\tau}^{t}h_i(u)\,du$. Not being flagged means $o_i(t)$ is at most $\kappa$ times the fair share $W/N_{\mathrm{est}}(t)$. The lane statements hold because routing happens at arrival and the quarantine and probation lanes have fixed capacity.
+(G1) $Q$ increases only when a request is admitted, by $w\le D_l$ (the prediction is an average of service times, each at most $D_l$, and $w_{\mathrm{f}}\le D_l$). Since $Z_q\ge0$ and $w\ge w_{\mathrm{f}}$, admission requires $Q\le V/w\le V/w_{\mathrm{f}}$, so after it $Q\le V/w_{\mathrm{f}}+D_l$; between admissions $Q$ only decreases. Likewise $Z_q$ increases only at an admission, by $D_l$, and admission requires $D_lZ_q\le V$. (G2) Every admitted request adds $D_l$ to $Z_q$ and is later refunded $D_l-c$, where $c$ is the time it held a slot; the drain removes at most $f_q$ per unit time. Hence $C_q(t)+D_l\,n_q(t)\le Z_q(t)+\int_0^tf_q$, where $n_q(t)\ge0$ counts admitted requests still in progress, and (G1) bounds $Z_q(t)$. All new accounts are charged to one queue, so the bound is the same for one account or many. (G3) is Theorem~4.8 of~\cite{neely2010stochastic} applied to the queues above, with the refunds treated as part of the service process.
 \end{proof}
 
-The bound holds at the tenant's arrivals; requests that a tenant had already placed in the shared lane before it was flagged finish there. Proposition~\ref{prop:monitor} is what makes the controller safe against one account, and it also shows its limit. A sybil attacker with $m$ established accounts among $T$ benign tenants has $N_{\mathrm{est}}=T+m$. As a rough guide, if each account kept its long-run occupancy at the threshold, the attacker would hold $m\kappa W/(T+m)$ slots unflagged, and with the benign tenants keeping $U$ slots busy the pool would saturate once this exceeded the free capacity $W-U$, that is, for $m$ above
-\begin{equation}\label{eq:nstar}
-m^\ast=\frac{(W-U)\,T}{\kappa W-(W-U)},\qquad \kappa W>W-U .
-\end{equation}
-New accounts cannot do this, because the probation lane bounds them collectively. Eq.~\eqref{eq:nstar} ignores queueing before saturation and the factor $e$ of Proposition~\ref{prop:monitor}; Section~\ref{sec:res-sybil} shows that it is far too optimistic.
+(G1) and (G2) are deterministic and hold for whatever an attacker sends; they are the security guarantees. (G3) is an efficiency statement for stationary (benign) traffic: a larger $V$ moves the overflow penalty towards its optimum at the price of queues that grow linearly in $V$, the $[O(1/V),O(V)]$ trade-off that Section~\ref{sec:res-v} measures. With $\kappa_V=0.5$ and Nemotron at $T=20$, (G2) says that the class of new accounts, however many accounts it holds, uses at most its share of about 0.45\% of the lane plus $V/D_l+D_l=560$ slot-seconds over the whole run. Algorithm~L does not detect anything; it bounds what each class can take, and leaves the established accounts' share to the accounts themselves.
+
+\subsubsection{Algorithm D: sequential change detection}\label{sec:alg-d}
+
+An account that was benign and starts an attack changes the distribution of what it sends. Detecting this as early as possible for a given false-alarm rate is the quickest change detection problem, and the cumulative sum (CUSUM) test is its classical answer~\cite{page1954cusum}. For each account we run two one-sided CUSUM statistics on log-likelihood ratios, both read at the account's arrivals and fed only by events that happened before them.
+\begin{itemize}
+\item \emph{Cost.} When a request leaves the judge after $c$ seconds, $z=(\ln c-\mu_0)/\sigma_0$, with $\mu_0,\sigma_0$ the mean and standard deviation of the log service time of benign requests in the history. With the benign model $\mathcal N(0,1)$ and the change model $\mathcal N(d,1)$, $d=1$, the statistic is $S^{c}\leftarrow\max\bigl(0,S^{c}+dz-d^2/2\bigr)$.
+\item \emph{Rate.} At each arrival, with gap $g$ since the account's previous arrival, the benign model is an exponential gap with the history's per-account rate $\lambda_0$ and the change model the rate $r\lambda_0$, $r=2$: $S^{r}\leftarrow\max\bigl(0,S^{r}+\ln r-(r-1)\lambda_0g\bigr)$.
+\end{itemize}
+The account is flagged, and its statistic reset, when $S^{c}>h_c$ or $S^{r}>h_r$; it is cleared after 300\,s without a further alarm, and a flagged account's requests go to the quarantine lane.
+
+\begin{proposition}[Detection guarantees]\label{prop:cusum}
+If an account's observations follow the benign model, the expected number of observations before a false alarm of either statistic is at least $e^{h}$ for threshold $h$~\cite{lorden1971procedures}. Among all tests with the same false-alarm constraint, CUSUM minimises the worst-case expected detection delay after a change to the change model~\cite{moustakides1986optimal}, and this delay grows as $h/K$, where $K$ is the Kullback--Leibler divergence of the change model from the benign one: $K=d^2/2=0.5$ for cost and $K=\ln r-1+1/r\approx0.19$ for rate~\cite{lorden1971procedures}.
+\end{proposition}
+
+The models are idealisations: benign log service times are not exactly Gaussian and benign gaps not exactly exponential. We therefore calibrate $h_c$ and $h_r$ empirically, as before: they are the $1-f_a$ quantiles ($f_a=0.01$) of the largest value each benign account's statistic reaches over a 30-minute run of the benign population alone, with calibration seeds disjoint from evaluation seeds. Section~\ref{sec:res-cusum} reports the calibrated thresholds next to the model's guarantee $e^h$, the false-alarm rate measured on benign traffic, and the measured detection delay.
+
+\subsubsection{Controllers compared}\label{sec:c2-variants}
+
+We compare four controllers that share lanes, budget and reserved capacity.
+\begin{itemize}
+\item \emph{C2-R} (rule-based) is our first design. A per-account EWMA of judge cost and an exponentially averaged slot occupancy, normalised by the fair share, are compared with thresholds calibrated in the same way at $f_a=0.01$. A flagged account goes to quarantine; new accounts go to a fail-closed probation lane of $\max(2,\lceil0.1W\rceil)$ slots, served by DRR with at most one request in service per account; established, unflagged accounts share the fail-open lane, also served by DRR.
+\item \emph{C2-D} is C2-R with its two threshold monitors replaced by Algorithm~D.
+\item \emph{C2-L} is Algorithm~L alone: no detector, no probation lane; the overflow lane has $w_q+\max(2,\lceil0.1W\rceil)$ slots.
+\item \emph{C2-LD} combines both: flagged accounts go to quarantine, the others are admitted by Eq.~\eqref{eq:rule}.
+\end{itemize}
+The baselines are budget-only (the budget with one fail-open FIFO lane) and dedicated pools (one fail-closed pool of $\lceil\bar s\rceil$ slots per tenant).

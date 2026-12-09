@@ -1,5 +1,5 @@
 {
- "live_dir": "/tmp/claude-0/s/574854233886/scratchpad/live",
+ "live_dir": "$CAPS_P3_LIVE_DIR",
  "judges": [
   "gemini-3.1-flash-lite",
   "gemini-3.5-flash-lite",

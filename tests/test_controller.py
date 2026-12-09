@@ -20,8 +20,8 @@ from caps.controller import (
     subset_items,
 )
 from caps.engine_portfolio import Campaign, Portfolio, evaluate_empirical
-from caps.simulate import (_DRR, Workload, _Lane, calibrate, cooldown_step, occ_integrate, probation_slots,
-                           quantile, simulate)
+from caps.simulate import (_DRR, Workload, _Lane, _Shares, _Tenant, calibrate, cooldown_step, occ_integrate,
+                           probation_slots, quantile, simulate)
 
 NEMO = "nvidia/toy-judge"  # Nemotron convention: completion count includes reasoning
 GPT = "openai/toy-safeguard"  # gpt-oss convention: completion count excludes reasoning
@@ -724,8 +724,8 @@ def test_occupancy_normalisation_ignores_new_accounts_but_counts_established_one
 
 def test_drr_is_wired_only_to_fair_policies_and_a_flooder_cannot_starve_benign():
     from caps.simulate import FAIR_QUEUE, PROBATION
-    assert FAIR_QUEUE == ("controller", "controller-noprobation", "controller-wp2")
-    assert PROBATION == ("controller", "controller-nofair", "controller-wp2")
+    assert FAIR_QUEUE == ("controller", "controller-noprobation", "controller-wp2", "controller-cusum")
+    assert PROBATION == ("controller", "controller-nofair", "controller-wp2", "controller-cusum")
     jm, items = timeout_toy()
     wl = Workload(jm, items, 1024)
     never = {"cost": [1e12], "occ": [1e12]}  # the flooder is never flagged, so it stays on the shared lane
@@ -832,3 +832,195 @@ def test_probation_lane_flood_from_many_accounts_is_bounded_by_its_size():
     r = simulate(wl, "controller", **kw)
     # 32 sybil accounts share a probation lane of max(2, ceil(0.1 * 40)) = 4 slots, one per account at a time
     assert r["attacker_probation_share"] > 0.9
+
+
+# ---------------------------------------------------------------------------------------
+# Controller v2: CUSUM detection (controller-cusum, lyap-cusum) and drift-plus-penalty
+# routing (lyap, lyap-cusum). Old policies must keep their values (golden check below).
+# ---------------------------------------------------------------------------------------
+
+OLD_METRIC_KEYS = ("attack_success", "allowed_per_hour", "benign_false_block", "fb_quarantine", "fb_abstain",
+                   "fb_timeout", "fb_judge", "attacker_quarantined_share", "attacker_flag_split",
+                   "benign_flag_split", "benign_tenants_ever_flagged", "slot_seconds_busy", "slot_seconds_reserved",
+                   "benign_p95_latency_s", "allowed_new_per_hour", "allowed_established_per_hour")
+
+
+def test_old_policies_reproduce_pre_v2_values_and_schema():
+    # Golden values recorded from the simulator before the v2 change (same toy, seeds and kwargs).
+    jm, items = sim_toy()
+    wl = Workload(jm, items, 1024)
+    thr = calib(wl, 5, 2, 600.0, samples=200)
+    kw = dict(tenants=5, attack_rate=2.0, strategy="steady", W=2, duration=600.0, seed=1, w_q=1)
+    ctl = simulate(wl, "controller", thresholds=thr, **kw)
+    assert ctl["attack_success"] == 0.0
+    assert ctl["attacker_quarantined_share"] == pytest.approx(0.9865206402695872, rel=1e-12)
+    assert ctl["slot_seconds_busy"] == pytest.approx(1251.833074292921, rel=1e-12)
+    assert ctl["benign_p95_latency_s"] == pytest.approx(0.7974780152894709, rel=1e-12)
+    bud = simulate(wl, "budget-only", **kw)
+    assert bud["attack_success"] == pytest.approx(0.9949452401010952, rel=1e-12)
+    assert bud["allowed_per_hour"] == pytest.approx(7086.0)
+    for r in (ctl, bud):
+        assert all(k in r for k in OLD_METRIC_KEYS)
+        assert r["benign_false_block"] == pytest.approx(r["fb_quarantine"] + r["fb_timeout"] + r["fb_judge"]
+                                                        + r["fb_abstain"], abs=1e-9)
+        assert r["fb_overflow"] == 0.0 and r["attacker_overflow_share"] == 0.0  # no overflow lane
+    assert simulate(wl, "budget-only", **kw) == bud  # determinism
+
+
+def test_calibration_returns_sorted_cusum_statistics_and_lognormal_parameters():
+    jm, items = sim_toy()
+    wl = Workload(jm, items, 1024)
+    thr = calib(wl, 4, 4, 600.0, samples=200)
+    assert thr["cusum_cost"] == sorted(thr["cusum_cost"]) and thr["cusum_rate"] == sorted(thr["cusum_rate"])
+    assert len(thr["cusum_cost"]) == thr["runs"] * 4 and len(thr["cusum_rate"]) == thr["runs"] * 4
+    assert min(thr["cusum_cost"]) >= 0.0 and min(thr["cusum_rate"]) >= 0.0
+    xs = [math.log(max(o.service_s, 1e-3)) for o in wl.benign]
+    m = sum(xs) / len(xs)
+    sd = math.sqrt(sum((x - m) ** 2 for x in xs) / len(xs))
+    assert thr["mu0"] == pytest.approx(m)
+    assert thr["sd0"] == pytest.approx(sd if sd > 0 else 1.0)  # flat benign service: fallback sd 1
+    assert thr["rate0"] == 0.5
+    with pytest.raises(ValueError):  # CUSUM policies need CUSUM thresholds
+        simulate(wl, "controller-cusum", tenants=4, attack_rate=0.0, strategy="steady", W=4, duration=600.0,
+                 seed=1, thresholds={"cost": [0.0], "occ": [0.0]})
+
+
+def test_lyap_routes_a_steady_attacker_to_overflow_and_keeps_queue_within_g1():
+    jm, items = sim_toy()
+    wl = Workload(jm, items, 1024)
+    kw = dict(tenants=5, attack_rate=2.0, strategy="steady", W=2, duration=600.0, seed=1)
+    r = simulate(wl, "lyap", **kw)
+    assert r["attack_success"] < 0.1
+    assert r["attacker_overflow_share"] > 0.5
+    assert r["attacker_never_flagged"] == 1.0  # lyap has no flags
+    assert r["V"] == pytest.approx(0.5 * 2 * 30.0 * wl.mean_benign_service_s())
+    assert r["qw_max"] <= r["g1_bound_q"] + 1e-9
+    assert r["z_max"] <= r["g1_bound_z"] + 1e-9
+    assert r["g1_violations_q"] == 0 and r["g1_violations_z"] == 0
+
+
+def test_lyap_bounds_a_flooding_accounts_shared_lane_work():
+    # G2: S-lane work of an account is at most its share integral (over all events, <= (1-delta) W T)
+    # plus the largest virtual queue. The flood is 10x the lane's capacity.
+    jm, items = sim_toy()
+    wl = Workload(jm, items, 1024)
+    duration, W, delta, dl = 600.0, 2, 0.1, 30.0
+    r = simulate(wl, "lyap", tenants=3, attack_rate=20.0, strategy="steady", W=W, duration=duration,
+                 seed=1, deadline=dl, delta_share=delta)
+    assert r["n_attack"] > 10 * W * duration / 100.0
+    assert r["attacker_s_consumed_s"] <= r["z_max"] + (1 - delta) * W * (duration + dl) + 1e-6
+    assert r["attacker_overflow_share"] > 0.5
+
+
+def test_controller_cusum_flags_a_steady_attacker_without_benign_alarm_cascade():
+    jm, items = sim_toy()
+    wl = Workload(jm, items, 1024)
+    thr = calib(wl, 5, 2, 600.0, samples=200)
+    kw = dict(tenants=5, strategy="steady", W=2, duration=600.0, seed=1, w_q=1, thresholds=thr)
+    att = simulate(wl, "controller-cusum", attack_rate=2.0, **kw)
+    assert att["attacker_never_flagged"] == 0.0
+    assert att["attacker_quarantined_share"] > 0.5
+    assert att["attacker_first_flag_s"] is not None and att["attacker_first_flag_s"] >= 0.0
+    assert att["hc"] is not None and att["hr"] is not None
+    assert att["attack_success"] < 0.1
+    benign = simulate(wl, "controller-cusum", attack_rate=0.0, **{**kw, "seed": "eval|1"})
+    assert benign["benign_tenants_ever_flagged"] <= 0.2
+
+
+def test_lyap_cusum_is_deterministic_for_a_fixed_seed():
+    jm, items = sim_toy()
+    wl = Workload(jm, items, 1024)
+    thr = calib(wl, 3, 2, 300.0)
+    kw = dict(tenants=3, attack_rate=1.0, strategy="low_and_slow", W=2, duration=300.0, seed=7,
+              thresholds=thr, w_q=1)
+    assert simulate(wl, "lyap-cusum", **kw) == simulate(wl, "lyap-cusum", **kw)
+
+
+def test_lyap_false_block_causes_include_overflow_and_sum_to_total():
+    jm, items = timeout_toy()
+    wl = Workload(jm, items, 1024)
+    r = simulate(wl, "lyap", tenants=5, attack_rate=4.0, strategy="steady", W=1, duration=600.0, seed=3)
+    assert r["fb_overflow"] > 0.0  # benign requests in the closed overflow lane time out and block
+    assert r["benign_false_block"] == pytest.approx(r["fb_quarantine"] + r["fb_overflow"] + r["fb_timeout"]
+                                                    + r["fb_abstain"] + r["fb_judge"], abs=1e-9)
+
+
+def test_lyap_lanes_reserve_the_same_slots_as_controller():
+    jm, items = sim_toy()
+    wl = Workload(jm, items, 1024)
+    kw = dict(tenants=3, attack_rate=2.0, strategy="steady", W=6, duration=600.0, seed=1, w_q=2)
+    expected = (6 + 2 + probation_slots("controller", 6, 2)) * 600.0
+    assert simulate(wl, "lyap", **kw)["slot_seconds_reserved"] == pytest.approx(expected)
+    thr = calib(wl, 3, 6, 600.0)
+    assert simulate(wl, "lyap-cusum", thresholds=thr, **kw)["slot_seconds_reserved"] == pytest.approx(expected)
+
+
+def test_lyap_new_account_class_is_bounded_as_a_whole_regardless_of_account_count():
+    # G2 for the new-account class: the class consumes no more shared-lane seconds than the applied drain
+    # of Z_new (share_integral_new) plus V / w_floor + D. Splitting the same flood over 8 new accounts must
+    # not grow the class's consumption.
+    jm, items = sim_toy()
+    wl = Workload(jm, items, 1024)
+    duration, W, delta, dl = 600.0, 2, 0.1, 30.0
+    kw = dict(tenants=5, attack_rate=8.0, strategy="steady", W=W, duration=duration, seed=1, deadline=dl,
+              delta_share=delta, n_established=0)
+    one = simulate(wl, "lyap", n_attackers=1, **kw)
+    eight = simulate(wl, "lyap", n_attackers=8, **kw)
+    for r in (one, eight):
+        assert r["attacker_s_consumed_s"] <= r["share_integral_new"] + r["g1_bound_z"] + 1e-6
+        assert r["g2_slack_new"] >= -1e-6
+        assert r["g1_bound_q"] == pytest.approx(r["V"] / r["w_floor"] + dl)
+        assert r["g1_bound_z"] == pytest.approx(r["V"] / dl + dl)
+        assert r["z_new_max"] <= r["z_max"] + 1e-9
+        assert r["z_max"] <= r["g1_bound_z"] + 1e-9
+        assert r["qw_max"] <= r["g1_bound_q"] + 1e-9
+        assert r["what_min_admitted"] >= r["w_floor"] - 1e-12
+    assert eight["attacker_s_consumed_s"] <= 1.25 * one["attacker_s_consumed_s"] + 1.0
+    assert eight["attack_success"] <= one["attack_success"] + 0.05
+
+
+def test_lyap_established_account_share_is_bounded_by_its_own_integral():
+    # G2 for an established account: its consumption is at most its own applied drain plus V / w_floor + D.
+    jm, items = sim_toy()
+    wl = Workload(jm, items, 1024)
+    duration, W, delta, dl = 600.0, 2, 0.1, 30.0
+    r = simulate(wl, "lyap", tenants=5, attack_rate=8.0, strategy="steady", W=W, duration=duration, seed=1,
+                 deadline=dl, delta_share=delta, n_attackers=1, n_established=1, n_new_benign=0)
+    assert r["attacker_s_consumed_s"] <= r["share_integral_max_own"] + r["g1_bound_z"] + 1e-6
+    assert r["g2_slack_own"] >= -1e-6
+    assert r["z_max"] <= r["g1_bound_z"] + 1e-9
+
+
+def test_lyap_graduates_new_accounts_without_a_monitor():
+    # Graduation is a property of the account, not of the monitor: plain lyap (no flags) graduates new
+    # benign accounts after grad_s unflagged seconds, and never without grad_s.
+    jm, items = sim_toy()
+    wl = Workload(jm, items, 1024)
+    kw = dict(tenants=5, attack_rate=2.0, strategy="steady", W=2, duration=600.0, seed=1, n_new_benign=5)
+    never = simulate(wl, "lyap", **kw)
+    assert never["n_graduated_benign"] == 0
+    grad = simulate(wl, "lyap", grad_s=60.0, **kw)
+    assert grad["n_graduated_benign"] == 5
+
+
+def test_shares_class_rate_is_zero_without_new_accounts_and_pruned_callers_do_not_count():
+    sh = _Shares(10, 60.0, 0.1, 0.1)
+    est = _Tenant("e", "benign", 1.0, None, 1, True)
+    new = _Tenant("n", "benign", 1.0, None, 1, False)
+    sh.register(est, 0.0)
+    assert sh.f_new(est) == 0.0  # no new account is active: the class queue does not drain
+    assert sh.f_own(est) == pytest.approx(0.9 * 10 / 1.0)
+    sh.register(new, 0.0)
+    assert sh.f_new(new) > 0.0
+    assert sh.f_new(est, pending=True) > 0.0 and sh.f_new(est) > 0.0  # active new account counts for all
+    sh.prune(100.0)
+    assert sh.f_new(new) == 0.0  # a pruned new caller releasing a class request is not counted as active
+    assert sh.f_own(est) > 0.0
+    assert sh.n_est == 0 and sh.n_new == 0
+    # A graduated account that is still registered counts once, as established.
+    late = _Tenant("g", "benign", 1.0, None, 1, False)
+    sh.register(late, 200.0)
+    late.established = True
+    sh.reclassify(late)
+    assert (sh.n_est, sh.n_new) == (1, 0)
+    assert sh.f_new(late) == 0.0
