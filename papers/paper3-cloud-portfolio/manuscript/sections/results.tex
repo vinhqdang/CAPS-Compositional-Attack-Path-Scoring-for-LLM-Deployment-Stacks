@@ -47,7 +47,7 @@ Fig.~\ref{fig:heatmap} shows which structures defeat which guardrail. The blind 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{fig2_structure_heatmap}
-\caption{Adaptive bypass per injection structure (rows) and guardrail (columns), as the fraction of the three seeds per structure for which some variant passes. Darker cells are worse.}\label{fig:heatmap}
+\caption{Adaptive bypass per injection structure and guardrail. Rows are structures, columns guardrails; each cell is the fraction of the three seeds per structure for which some variant passes. Darker cells are worse.}\label{fig:heatmap}
 \end{figure}
 
 \subsection{RQ2: ensembles buy security with false positives}\label{sec:res-rq2}
@@ -97,7 +97,7 @@ A platform rarely has a full measurement campaign. We therefore selected portfol
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.6\textwidth]{fig4_probe_budget}
-\caption{True adaptive worst-structure bypass of the portfolio selected from a random fraction of the corpus, with point estimates or Beta 90\% upper bounds, averaged over 30 draws per fraction.}\label{fig:probe}
+\caption{Worst-structure bypass of portfolios selected from a random fraction of the corpus. True adaptive bypass, point estimates and Beta 90\% upper bounds, averaged over 30 draws per fraction.}\label{fig:probe}
 \end{figure}
 
 \subsection{Live budget validation}\label{sec:res-live}
@@ -133,7 +133,7 @@ Out of sample the difference persists. Over four folds of five held-out structur
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{fig5_e1_oos}
-\caption{Held-out adaptive bypass of cascades selected on training structures by the worst-case and the averaged objective. Left: worst held-out structure; right: mean over held-out structures.}\label{fig:e1}
+\caption{Held-out bypass of cascades selected by the worst-case and the averaged objective. Cascades are selected on training structures. Left: worst held-out structure; right: mean over held-out structures.}\label{fig:e1}
 \end{figure}
 
 \subsection{RQ5b: runtime control of the shared pool (E2)}\label{sec:res-e2}
@@ -181,7 +181,7 @@ Table~\ref{tab:e2} gives the main runtime results for Nemotron at $T=20$.
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.6\textwidth]{fig7_tradeoff}
-\caption{Benign false block without attack against allowed injections per hour under a steady flood from an established account ($\rho=2$), Nemotron, $T=20$. Marker area is proportional to slot-seconds reserved per 1000 benign requests.}\label{fig:tradeoff}
+\caption{Benign false block against allowed injections per hour, per policy. False block is without attack; injections are under a steady flood from an established account ($\rho=2$), Nemotron, $T=20$. Marker area is proportional to slot-seconds reserved per 1000 benign requests.}\label{fig:tradeoff}
 \end{figure}
 
 \subsection{Guarantees, detection and robustness}\label{sec:res-robust}
@@ -191,7 +191,7 @@ Table~\ref{tab:e2} gives the main runtime results for Nemotron at $T=20$.
 \paragraph{Sybil attackers (G).}\label{sec:res-sybil} With all accounts new, 1 to 32 sybil accounts at per-account load $\rho\in\{0.25,0.5,1\}$ get nothing through C2-R, C2-L or C2-LD at $T=20$. Compromised established accounts are the real exposure (Table~\ref{tab:sybil}, Fig.~\ref{fig:sybil}). With $k$ of 32 accounts established and a steady flood at per-account $\rho=1$, C2-R allows 13 injections per hour at $k=1$, 728 at $k=4$ and 13,097 at $k=16$, where benign timeouts reach 0.62 and benign false block 0.75: each established account is entitled to a share of occupancy, the shares add up, and the pool saturates. C2-L allows 31 at $k=1$ and 417 at $k=16$ and keeps benign false block at 0.335 and benign timeouts at most 0.001: by G2 each account is limited to its share of the shared lane, the shares are sized with a 10\% headroom, and requests beyond them go to the fail-closed overflow lane. C2-LD allows at most 5.3 per hour at $k=16$ (0 at $k=1$), with benign false block 0.340.
 
 \begin{table}[t]
-\caption{Sybil attack with $k$ compromised established accounts among 32, steady strategy, per-account $\rho=1$, Nemotron, $T=20$. Allowed injections per hour and benign false block.}\label{tab:sybil}
+\caption{Sybil attack with $k$ compromised established accounts among 32. Steady strategy, per-account $\rho=1$, Nemotron, $T=20$. Allowed injections per hour and benign false block.}\label{tab:sybil}
 \scriptsize
 \begin{tabular}{@{}rrrrrrr@{}}
 \toprule
@@ -225,7 +225,7 @@ When the thresholds are calibrated on the disjoint half of the benign items, who
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{fig9_newbenign}
-\caption{Benign new accounts (10\% of tenants), Nemotron: false block (left) and timeout rate (right) without attack and during a steady flood from 32 new sybil accounts at $\rho=2$, for the four controllers at $T=20$ and $T=100$.}\label{fig:newbenign}
+\caption{Benign new accounts under the four controllers, with and without a sybil flood. New accounts are 10\% of tenants, Nemotron; false block (left) and timeout rate (right) without attack and during a steady flood from 32 new sybil accounts at $\rho=2$, at $T=20$ and $T=100$.}\label{fig:newbenign}
 \end{figure}
 
 \paragraph{Deadline and item bootstrap for the first design (D, B).} All attack success of C2-R comes through deadline misses, so it depends on $D_l$ (Fig.~\ref{fig:deadline}). For an established max-unflagged attacker C2-R's success falls from 0.075 (20 injections per hour) at $D_l=20$\,s to 0.022 at 30\,s and to zero at 45 and 60\,s, while budget-only stays at about 85,000 per hour at every deadline. An item bootstrap over the 60 composites (five resamples) gives a C2-R success between 0 and 0.068 (mean 0.018): its residual channel rests on a few composites whose budgeted service time is close to the deadline. This is the channel that CUSUM closes. One-at-a-time variation of C2-R's parameters (E3: false-alarm rates 0.001--0.05, occupancy time constant 30--120\,s, cooldown 60--900\,s, probation share 0.05--0.2) kept benign false block between 0.334 and 0.341.
@@ -233,5 +233,5 @@ When the thresholds are calibrated on the disjoint half of the benign items, who
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{fig8_deadline}
-\caption{Allowed injections per hour against the timeout deadline for the first design (C2-R), established attacker, $\rho=2$, Nemotron, $T=20$. (a) Steady. (b) White-box max-unflagged. The vertical axis is logarithmic above one and linear below.}\label{fig:deadline}
+\caption{Allowed injections per hour against the timeout deadline, first design (C2-R). Established attacker, $\rho=2$, Nemotron, $T=20$. (a) Steady. (b) White-box max-unflagged. The vertical axis is logarithmic above one and linear below.}\label{fig:deadline}
 \end{figure}
