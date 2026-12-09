@@ -14,7 +14,14 @@ coverage only (19% of injection items, no benign items) because of its daily API
 is excluded from every ranking and figure and reported only as a pilot. Runtime controller
 designed, implemented (`caps/simulate.py`, `caps/controller.py`) and evaluated
 (`experiments/paper3/controller_eval.py`, design and caveats in `controller_design.md`).
-Figures 1-9 in `figures/`. Manuscript not yet written.
+Figures 1-9 in `figures/`.
+
+**Manuscript (9 Dec 2026):** full draft in `manuscript/` (Springer `sn-jnl`,
+`sn-mathphys-num`, double spacing, line numbers; 52 pages). Build with
+`cd manuscript && pdflatex main && bibtex main && pdflatex main && pdflatex main`.
+Open items before submission: Zenodo DOI for code and data (placeholders in
+`sections/declarations.tex`); paper 2 is not cited because it has no manuscript yet;
+C1 (cascade) and C2 (runtime controller) are evaluated separately, not jointly.
 
 ---
 

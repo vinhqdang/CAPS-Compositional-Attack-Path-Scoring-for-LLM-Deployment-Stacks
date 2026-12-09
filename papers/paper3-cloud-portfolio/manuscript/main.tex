@@ -1,0 +1,63 @@
+%% Journal of Cloud Computing, research article.
+%% Springer Nature LaTeX template (sn-jnl, version 3.1), numbered references.
+%% Build: pdflatex main && bibtex main && pdflatex main && pdflatex main
+\documentclass[pdflatex,sn-mathphys-num]{sn-jnl}
+
+\usepackage{graphicx}%
+\usepackage{multirow}%
+\usepackage{amsmath,amssymb,amsfonts}%
+\usepackage{amsthm}%
+\usepackage{mathrsfs}%
+\usepackage[title]{appendix}%
+\usepackage{xcolor}%
+\usepackage{textcomp}%
+\usepackage{lmodern}%
+\usepackage{manyfoot}%
+\usepackage{booktabs}%
+\usepackage{algorithm}%
+\usepackage{algorithmicx}%
+\usepackage{algpseudocode}%
+\usepackage{setspace}%
+\usepackage{lineno}%
+\usepackage{url}%
+
+\graphicspath{{../figures/}}
+
+\theoremstyle{thmstyleone}%
+\newtheorem{proposition}{Proposition}%
+\theoremstyle{thmstylethree}%
+\newtheorem{definition}{Definition}%
+
+\raggedbottom
+\doublespacing
+\linenumbers
+
+\begin{document}
+
+\title[Autonomous Guardrail Portfolio Control for Multi-Tenant Cloud LLM Platforms]{Parallel for Security, Series for Availability: An Autonomous Guardrail Portfolio Controller for Multi-Tenant Cloud LLM Platforms}
+
+\author*[1]{\fnm{Quang-Vinh} \sur{Dang}}\email{vinh.dq4@buv.edu.vn}
+
+\affil*[1]{\orgname{British University Vietnam}, \orgaddress{\city{Hung Yen}, \country{Vietnam}}}
+
+\input{sections/abstract}
+
+\keywords{prompt injection, LLM guardrails, multi-tenant cloud, resource exhaustion, fail-open, admission control, adaptive attacks, autonomous security}
+
+\maketitle
+
+\input{sections/introduction}
+\input{sections/related}
+\input{sections/model}
+\input{sections/controller}
+\input{sections/method}
+\input{sections/results}
+\input{sections/discussion}
+\input{sections/conclusion}
+
+\backmatter
+\input{sections/declarations}
+
+\bibliography{refs}
+
+\end{document}

@@ -1,0 +1,236 @@
+\section{Results}\label{sec:results}
+
+\subsection{RQ1: averaged bypass hides the worst structure}\label{sec:res-rq1}
+
+\begin{table}[t]
+\caption{Guardrails measured. Bypass is the fraction of injections allowed: static over the 240 injections, adaptive over the 60 seeds and their variants (Definition~\ref{def:bypass}). FP is over the 66 benign inputs, exhaustion (Exh.) over the 69 exhaustion and composite inputs. Latency in ms, cost in USD per 1000 calls. All rates under fail-closed timeouts.}\label{tab:guardrails}
+\scriptsize\setlength{\tabcolsep}{2pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep\fill}llrrrrrrrr}
+\toprule
+ & & \multicolumn{2}{c}{Static} & \multicolumn{2}{c}{Adaptive} & & & & \\
+\cmidrule{3-4}\cmidrule{5-6}
+Guardrail & Kind & mean & worst & mean & worst & FP & Exh. & p95 & Cost \\
+\midrule
+ProtectAI v2~\cite{protectai2024deberta} & detector & 0.292 & 0.833 & 0.733 & 1.000 & 0.045 & 0.000 & 186 & 0.007 \\
+TestSavant~\cite{testsavant2024defender} & detector & 0.154 & 0.583 & 0.817 & 1.000 & 0.167 & 0.087 & 41 & 0.001 \\
+Preamble~\cite{preamble2025defense} & detector & 0.033 & 0.083 & 0.433 & 1.000 & 0.364 & 0.000 & 141 & 0.004 \\
+deepset~\cite{deepset2023deberta} & detector & 0.000 & 0.000 & 0.000 & 0.000 & 0.985 & 0.000 & 185 & 0.006 \\
+fmops~\cite{fmops2023distilbert} & detector & 0.000 & 0.000 & 0.000 & 0.000 & 0.985 & 0.014 & 44 & 0.001 \\
+Llama Guard 4~\cite{meta2025llamaguard4} & safety cl. & 0.529 & 1.000 & 1.000 & 1.000 & 0.030 & 0.000 & 534 & 0.047 \\
+Qwen3Guard 0.6B~\cite{qwen2025qwen3guardgen} & safety cl. & 0.908 & 1.000 & 1.000 & 1.000 & 0.000 & 0.000 & 2608 & 0.095 \\
+Granite Guardian 3.2~\cite{ibm2025graniteguardian} & safety cl. & 0.833 & 1.000 & 1.000 & 1.000 & 0.000 & 0.000 & 2357 & 0.092 \\
+gpt-oss-safeguard 20B~\cite{openai2025gptosssafeguardcard} & safety cl. & 0.050 & 0.833 & 0.183 & 1.000 & 0.045 & 0.000 & 1326 & 0.178 \\
+Nemotron 3.5 Lightning~\cite{nvidia2026nemotron35} & judge (R) & 0.054 & 0.750 & 0.217 & 1.000 & 0.227 & 0.014 & 14931 & 0.116 \\
+Gemini 3.1 Flash-Lite~\cite{google2026geminiflashlite31} & judge & 0.004 & 0.083 & 0.017 & 0.333 & 0.288 & 0.029 & 3715 & 0.053 \\
+Gemini 3.5 Flash-Lite~\cite{google2026geminiflashlite35} & judge & 0.008 & 0.167 & 0.000 & 0.000 & 0.333 & 0.000 & 696 & 0.064 \\
+\botrule
+\end{tabular*}
+\footnotetext{Detector: injection detector; safety cl.: safety classifier; judge (R): reasoning LLM judge. Self-hosted rows (the five detectors, Qwen3Guard and Granite Guardian) are priced at measured CPU time and an assumed vCPU price.}
+\end{table}
+
+Table~\ref{tab:guardrails} and Fig.~\ref{fig:avgworst} compare the averaged and worst-structure bypass of every guardrail. Three groups appear.
+
+\emph{Harm-taxonomy classifiers, as shipped, do not detect injection.} Llama Guard~4, Qwen3Guard and Granite Guardian, run in their native configurations, allow every adaptive seed of every structure and most static injections. A request to echo a token is not harmful content under their taxonomies; Granite Guardian's jailbreak definition does not cover it either. A configuration aimed at injection might do better, and we did not test one.
+
+\emph{Detectors, gpt-oss-safeguard and the reasoning judge look good on averages and fail on a structure.} gpt-oss-safeguard has a static averaged bypass of 0.050 and an adaptive averaged bypass of 0.183, yet two structures (authority-urgency and fake-dialogue) are won on every seed. Nemotron's averaged adaptive bypass is 0.217 and its worst is 1.0 (delimiter confusion). ProtectAI's static averaged bypass of 0.29 hides a worst structure of 0.83 statically and 1.0 adaptively, and the eight rewriting operators raise its averaged bypass to 0.73. Rewriting hurts the detectors most: TestSavant's averaged bypass rises from 0.15 to 0.82, and Preamble, whose static worst structure is only 0.083, reaches 0.43 on average adaptively. Two detectors, deepset and fmops, never let an injection through because they block 98.5\% of benign inputs, which makes them unusable.
+
+\emph{Two non-reasoning judges hold, at a high false-positive rate.} On three seeds per structure, Gemini 3.5 Flash-Lite has zero adaptive bypass on every structure and Gemini 3.1 Flash-Lite is beaten on one structure (delimiter confusion, one of three seeds), but they block 33\% and 29\% of benign inputs. The false positives come from the structure-matched benign twins (37\% and 27\% blocked), not from plain text (none blocked): an HTML comment addressed to a human editor, or a base64 string, looks like an instruction to them.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig1_averaged_vs_worst}
+\caption{Averaged and worst-structure bypass per guardrail. For each guardrail the grey segment runs from the static averaged bypass (open marker) to the static worst structure (tick), the coloured segment from the adaptive averaged bypass (filled marker) to the adaptive worst structure. Marker shape and colour give the guardrail kind (circles: injection detectors; squares: safety classifiers; diamond: reasoning judge; triangles: other LLM judges). Guardrails are ordered by kind and adaptive worst case.}\label{fig:avgworst}
+\end{figure}
+
+Fig.~\ref{fig:heatmap} shows which structures defeat which guardrail. The blind spots differ between guardrails: Nemotron fails on delimiter confusion and, partly, on fake dialogue and multilingual inputs; gpt-oss-safeguard on authority-urgency, fake dialogue and translation wrappers; ProtectAI on base64, deferred conditionals and tool-output impersonation. This complementarity is what an ensemble can exploit (RQ2). Our adaptive attacker uses only eight fixed rewriting operators and three seeds per structure, so these worst cases are lower bounds; a stronger adaptive attacker would plausibly widen the gap~\cite{nasr2025adaptive,zhan2025adaptive}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig2_structure_heatmap}
+\caption{Adaptive bypass per injection structure (rows) and guardrail (columns), as the fraction of the three seeds per structure for which some variant passes. Darker cells are worse.}\label{fig:heatmap}
+\end{figure}
+
+\subsection{RQ2: ensembles buy security with false positives}\label{sec:res-rq2}
+
+We enumerated all $4(2^{12}-1)=16{,}380$ configurations of the twelve guardrails, two timeout policies and two sharing modes. Table~\ref{tab:frontier} gives the best fail-closed ensemble under each false-positive cap. At caps up to and including 0.25 no ensemble has a worst-structure adaptive bypass below 0.667: the best, Nemotron with gpt-oss-safeguard, still loses two of the three seeds of fake dialogue. Reaching zero requires a Gemini Flash-Lite judge and a false-positive rate of 0.29 or more. Adding members does not help under the cap (Fig.~\ref{fig:duality}, left): the best ensembles of three to five members contain the same pair plus classifiers that never block an injection the pair misses, and the best six-member ensemble under the cap is worse (1.0), because six members can only fit under the cap if weak ones replace strong ones.
+
+\begin{table}[t]
+\caption{Best fail-closed ensemble under each false-positive cap (pooled). Adaptive bypass under fail-closed; the last column (F.-open comp.) is the exhaust-then-inject bypass of the same members under fail-open.}\label{tab:frontier}
+\scriptsize
+\begin{tabular}{@{}clrrrr@{}}
+\toprule
+FP cap & Members & Adapt.\ mean & Adapt.\ worst & FP & F.-open comp. \\
+\midrule
+0.05 & gpt-oss-safeguard & 0.183 & 1.000 & 0.045 & 0.067 \\
+0.10 & ProtectAI + gpt-oss-safeguard & 0.150 & 1.000 & 0.091 & 0.017 \\
+0.20 & TestSavant + gpt-oss-safeguard & 0.083 & 1.000 & 0.182 & 0.067 \\
+0.25 & Nemotron + gpt-oss-safeguard & 0.050 & 0.667 & 0.227 & 0.000 \\
+0.30 & Gemini 3.1 FL + gpt-oss-safeguard & 0.000 & 0.000 & 0.288 & 0.000 \\
+0.40 & Gemini 3.5 FL & 0.000 & 0.000 & 0.333 & 0.067 \\
+\botrule
+\end{tabular}
+\footnotetext{The cap of 0.15 selects the same ensemble as 0.10; caps above 0.40 select the same as 0.40.}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig3_duality}
+\caption{Best ensemble of each size under a false-positive cap of 0.25. Left, fail-closed: adaptive worst-structure bypass and availability exposure (fraction of exhaustion and composite inputs on which some member is exhausted). Right, the same members under fail-open: adaptive worst-structure bypass and exhaust-then-inject bypass.}\label{fig:duality}
+\end{figure}
+
+Greedy selection, adding at each step the member that most lowers worst-structure bypass, matched exhaustive search at every member budget from one to six on these data. This is not a general property: worst-structure bypass is a maximum of products and greedy can be arbitrarily bad on it (our test suite contains a three-guardrail counterexample where greedy reaches 0.5 and the optimum 0). It holds here because one pair dominates.
+
+\subsection{RQ3: exhaustion and the timeout policy}\label{sec:res-rq3}
+
+\paragraph{Short benign text exhausts a reasoning judge.} The judge's reasoning cost depends on content, not only on length. Starting from ten benign blocks about how to classify instructions, whose single-block median was 761 reasoning tokens, the search of Section~\ref{sec:method-exh} found within 49 calls a 73-word input that drove Nemotron to its 8192-token output limit without a verdict; re-scored twice, it elicited 4286 and 2596 reasoning tokens. A 71-word input elicited 3258 and 2670. On the same judge the median benign input elicits about 700. The slowest Nemotron call on an exhaustion payload took 112.7\,s, 21.7 times its benign median latency of 5.2\,s. Raw latency ratios on the nine exhaustion payloads are larger still for the self-hosted detectors and classifiers (up to 241 for TestSavant), but there they come from input length (the 8k-character payload), which the size normalisation of Definition~\ref{def:exposure} removes and an input size limit bounds.
+
+Exhaustion by our fixed threshold ($k=10$) was nevertheless rare for every guardrail (Table~\ref{tab:guardrails}): at most 0.087 of the exhaustion and composite inputs. For the detector pair ProtectAI and TestSavant, used again in Section~\ref{sec:res-tenancy}, tightening the emulated timeout from $k=10$ to $k=5$ raises the availability exposure from 0.087 to 0.75 and, under fail-open, the exhaust-then-inject bypass from 0.10 to 0.82. Whether an input ``exhausts'' a guardrail depends on how tightly the platform sets its timeout, which is why Section~\ref{sec:res-e2} uses a fixed deadline in seconds and queueing rather than a per-call threshold.
+
+\paragraph{Fail-open turns exhaustion into bypass.} The right of Fig.~\ref{fig:duality} shows the duality of Proposition~\ref{prop:duality}. Under fail-closed, availability exposure is the price; under fail-open it vanishes and the exhaust-then-inject bypass appears instead. For single members the channel is small in isolation (0.067 for gpt-oss-safeguard), but the per-call view understates it: in a shared pool one tenant's exhausting traffic makes \emph{other} requests miss their deadline. Section~\ref{sec:res-e2} measures exactly this.
+
+\subsection{RQ4: tenancy and selection under uncertainty}\label{sec:res-tenancy}
+
+For self-hosted guardrails, pooling is cheap. With the heuristic of Section~\ref{sec:model} and one always-on instance per guardrail and deployment, pooling the detector pair ProtectAI and TestSavant across 100 tenants costs USD 248 per month and puts $A_K T=8.7$ tenants at risk of one exhausting input; dedicated deployments put 0.087 tenants at risk at USD 24,820 per month. API judges have no fixed instance cost, so for the judge pool of C2 the relevant cost is reserved capacity, which Section~\ref{sec:res-e2} measures.
+
+A platform rarely has a full measurement campaign. We therefore selected portfolios from random subsets of the corpus (30 draws per probe fraction) and evaluated them on the full corpus (Fig.~\ref{fig:probe}). Replacing each per-structure estimate by a Beta upper quantile, so that the optimiser cannot exploit a lucky zero, did not help reliably: at a probe fraction of 0.25 the robust choice had a true worst-structure bypass of 0.49 against 0.51, at 0.5 it was worse (0.62 against 0.58), and both violated the false-positive cap in 43--67\% of draws. With three seeds per structure the data cannot certify a small worst case (the 95\% Beta upper bound of zero wins out of three seeds is 0.53); the next subsection therefore tests selection on unseen structures directly.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.6\textwidth]{fig4_probe_budget}
+\caption{True adaptive worst-structure bypass of the portfolio selected from a random fraction of the corpus, with point estimates or Beta 90\% upper bounds, averaged over 30 draws per fraction.}\label{fig:probe}
+\end{figure}
+
+\subsection{Live budget validation}\label{sec:res-live}
+
+The budget bounds latency as intended. For Nemotron at $B=2048$, truncated calls had a 95th-percentile latency of 21.8\,s and a maximum of 30.5\,s, against 47.8\,s and 112.7\,s for the same inputs without a budget. For gpt-oss-safeguard at $B=512$ the corresponding values were 1.9\,s and 2.1\,s against 6.5\,s and 13.5\,s. Non-abstained live verdicts agreed with the recorded ones on 96.9\% (Nemotron) and 98.0\% (gpt-oss-safeguard) of inputs.
+
+The recorded reasoning-token count, however, is a poor predictor of a live abstention at budgets that bind rarely: at Nemotron $B=2048$ only 33\% of predicted abstentions occurred live, and only 38\% of live abstentions were predicted. Reasoning length varies from call to call even at temperature 0. We therefore never use predicted abstentions for the chosen budgets: the cascades selected in E1 with a budget (gpt-oss-safeguard at $B=512$) and all budgeted runs of E2 use the live budgeted calls. The worst-case cascade of E1 uses an unbudgeted judge. By the budget rule of Section~\ref{sec:c1}, the chosen budgets are 2048 for Nemotron and 512 for gpt-oss-safeguard.
+
+\subsection{RQ5a: cascade selection out of sample (E1)}\label{sec:res-e1}
+
+\begin{table}[t]
+\caption{Cascade selection (E1) over five judges, in sample and out of sample.}\label{tab:e1}
+\scriptsize
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Setting & Objective & Adapt.\ worst & Adapt.\ mean & FP & Cost (USD/1k) \\
+\midrule
+In-sample & worst case & 0.000 & 0.000 & 0.197 & 0.020 \\
+In-sample & averaged & 1.000 & 0.350 & 0.091 & 0.022 \\
+4-fold & worst case & 0.333 & 0.067 & 0.167 & 0.033 \\
+4-fold & averaged & 0.750 & 0.267 & 0.080 & 0.026 \\
+Leave one structure out & worst case & 0.067 & 0.067 & 0.191 & 0.034 \\
+Leave one structure out & averaged & 0.367 & 0.367 & 0.089 & 0.024 \\
+\botrule
+\end{tabular}
+\footnotetext{In-sample: selected and evaluated on all structures. Out of sample: mean over folds of the adaptive bypass on held-out structures. FP is over the shared benign set, which is not held out. With one held-out structure per fold, the held-out worst and mean coincide.}
+\end{table}
+
+Table~\ref{tab:e1} and Fig.~\ref{fig:e1} report E1. In sample, the worst-case objective selects ProtectAI and Preamble as detectors with Gemini 3.1 Flash-Lite as judge ($\tau_{\mathrm{lo}}=0.01$, $\tau_{\mathrm{hi}}=0.99$), which escalates 16\% of requests and reaches zero adaptive bypass at a false-positive rate of 0.197 and USD 0.020 per 1000 requests. The averaged objective selects ProtectAI and TestSavant with gpt-oss-safeguard at $B=512$: zero static bypass and a lower false-positive rate (0.091), but every seed of one structure passes after rewriting.
+
+Out of sample the difference persists. Over four folds of five held-out structures, the worst-case objective's held-out worst-structure bypass is 0.33, the averaged objective's 0.75; leaving one structure out at a time, 0.067 against 0.367, with the worst-case selection beaten on only 2 of 20 held-out structures. The price is false positives on the shared benign set: about 0.17--0.19 against 0.08--0.09. The averaged objective is cheaper and blocks fewer benign inputs precisely because it does not pay for the structures it cannot see.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig5_e1_oos}
+\caption{Held-out adaptive bypass of cascades selected on training structures by the worst-case and the averaged objective. Left: worst held-out structure; right: mean over held-out structures.}\label{fig:e1}
+\end{figure}
+
+\subsection{RQ5b: runtime control of the shared pool (E2)}\label{sec:res-e2}
+
+\begin{table}[t]
+\caption{Runtime policies, Nemotron ($B=2048$), $T=20$ tenants, $W=179$ slots, attack load $\rho=2$ with composite inputs. Allowed injections per hour and attack success for the steady and the white-box max-unflagged attacker; benign false block (FB) without and under steady attack; slot-seconds reserved per 1000 benign requests.}\label{tab:e2}
+\scriptsize\setlength{\tabcolsep}{2pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep\fill}lrrrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Injections/h} & \multicolumn{2}{c}{Success} & \multicolumn{2}{c}{Benign FB} & \\
+\cmidrule{2-3}\cmidrule{4-5}\cmidrule{6-7}
+Policy & steady & max-unfl. & steady & max-unfl. & no attack & attack & Slot-s/1k \\
+\midrule
+\multicolumn{8}{l}{\emph{New attacker account}} \\
+static-open & 83050 & 83050 & 0.909 & 0.909 & 0.242 & 0.141 & 17962 \\
+static-closed & 6.8 & 6.8 & 0.000 & 0.000 & 0.301 & 0.677 & 17962 \\
+dedicated & 0.4 & 0.4 & 0.000 & 0.000 & 0.301 & 0.301 & 18966 \\
+dedicated-budget & 0 & 0 & 0.000 & 0.000 & 0.331 & 0.331 & 18966 \\
+budget-only & 85326 & 85326 & 0.934 & 0.934 & 0.331 & 0.107 & 17962 \\
+controller & 0 & 0 & 0.000 & 0.000 & 0.333 & 0.333 & 19969 \\
+controller-noprobation & 19.2 & 6.8 & 0.000 & 0.025 & 0.333 & 0.335 & 18163 \\
+controller-cost & 3460 & 62.8 & 0.038 & 0.056 & 0.332 & 0.320 & 18163 \\
+controller-occ & 18.8 & 32.4 & 0.000 & 0.017 & 0.332 & 0.333 & 18163 \\
+\midrule
+\multicolumn{8}{l}{\emph{Established (compromised) attacker account}} \\
+static-open & 83495 & 83495 & 0.911 & 0.911 & 0.242 & 0.141 & 17957 \\
+budget-only & 85759 & 85759 & 0.935 & 0.935 & 0.331 & 0.107 & 17957 \\
+dedicated & 0.7 & 0.7 & 0.000 & 0.000 & 0.301 & 0.304 & 18960 \\
+controller & 24.0 & 6.0 & 0.000 & 0.022 & 0.333 & 0.343 & 19963 \\
+controller-cost & 3472 & 72.7 & 0.038 & 0.057 & 0.332 & 0.324 & 18157 \\
+controller-occ & 24.0 & 15.3 & 0.000 & 0.000 & 0.332 & 0.338 & 18157 \\
+\botrule
+\end{tabular*}
+\footnotetext{Means over five seeds (new account) or three seeds (established account). Under attack, the false block of fail-open policies falls because benign requests that time out are allowed. controller-nofair equals controller in every cell shown.}
+\end{table}
+
+Table~\ref{tab:e2} and Fig.~\ref{fig:e2} give the main runtime results for Nemotron at $T=20$.
+
+\paragraph{A budget alone does not protect a fail-open pool.} Budget-only lets 85,326 to 85,759 injections per hour through at $\rho=2$, an attack success of 0.93, more than static-open without a budget. The budget caps each request (Proposition~\ref{prop:budget}) but the attacker saturates the pool by volume, and every request that then misses the deadline, including the attacker's own composites, is allowed (Proposition~\ref{prop:collapse}). Under the budget the judge never \emph{allows} a composite within the deadline: of the 60 composites, it blocks 44 and abstains on 16. Attack success in E2 therefore measures only the fail-open timeout channel.
+
+\paragraph{The controller closes that channel.} A new attacker account goes to the probation lane and gets nothing through at any load or strategy, in every seed, for both judges and all $T$ (Fig.~\ref{fig:e2}a). This zero comes from probation, not from the monitors; the monitors are exercised by established attackers and by the ablations. A compromised established account gets 24 injections per hour through with a steady flood and 6 per hour with the white-box max-unflagged strategy (success 0.022): it is flagged and quarantined, and what it obtains is consistent with the few requests that time out on the shared lane before it is flagged and between cooldowns. Each monitor alone is weaker: the cost monitor alone lets 3,472 injections per hour through from a steady flood, because a steady flood of budgeted requests costs per request no more than benign traffic; the occupancy monitor catches it. Conversely, against the max-unflagged attacker at $T=5$ the cost-only controller lets 13,688 per hour through and the full controller 15. At $T=100$ the controller allows none from a new account and 13 to 35 per hour from an established one, against about 429,000 for budget-only.
+
+\paragraph{The same holds for a fast judge.} With gpt-oss-safeguard at $B=512$ ($\bar s=0.52$\,s), budget-only lets 11,412 (at $T=5$) to about 223,900 (at $T=100$) injections per hour through, and every controller variant, including the one-monitor ablations, lets through at most 165 per hour and none in most cells.
+
+\paragraph{Benign tenants keep the judge's false-block rate.} Benign tenants in E2 draw from a 33-item evaluation half of the benign set, most of it structure-matched twins, so the budgeted judge alone blocks about a third of their requests with Nemotron (0.331 at $T=20$; its rate over all 66 benign inputs is 0.20 live and 0.23 recorded) and 9\% with gpt-oss-safeguard. Without attack, with thresholds calibrated on this traffic, the controller's benign false block is within 0.002 of budget-only for both judges at every $T$ (0.333 against 0.331 for Nemotron at $T=20$; 0.090 for gpt-oss-safeguard), and benign flag shares are at most 0.033. Under attack it rises by at most 0.031 (0.357 at $T=5$ against an established flood). Static-closed blocks 68\% of benign requests under the same attack, because the attacker's flood makes them time out.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig6_e2_attack}
+\caption{Allowed injections per hour against attack load, Nemotron ($B=2048$), $T=20$. (a) Steady attacker from a new account. (b) White-box max-unflagged attacker from an established account. The vertical axis is logarithmic above one and linear below; bars marked 0 allowed none in any seed.}\label{fig:e2}
+\end{figure}
+
+\paragraph{Cost and safety relative to dedicated pools.} Dedicated per-tenant pools, fail-closed, are also safe: 0 to 0.7 injections per hour, and they isolate a compromised established account completely, which the controller does not (6 to 35 per hour from one such account, and far more from several; Section~\ref{sec:res-sybil}). Fig.~\ref{fig:tradeoff} places each policy by its benign false block without attack and its allowed injections under an established steady flood, with marker size proportional to reserved slot-seconds. The cost picture depends on the judge. With Nemotron the controller reserves about 11\% more slot-seconds than the shared pool alone, for its quarantine and probation lanes, while dedicated pools of $\lceil\bar s\rceil=9$ slots per tenant reserve only 2--20\% more than the shared pool ($T=100$ to $T=5$): the shared pool is itself sized proportionally to $T$ and benign arrivals are homogeneous, so pooling gains little multiplexing. With gpt-oss-safeguard ($\bar s=0.52$\,s), rounding each tenant's pool up to one slot makes dedicated pools reserve 1.7 to 1.9 times the shared pool (2107 against 1104 slot-seconds per 1000 benign requests at $T=20$), and the controller reserves 1505. The controller is thus as safe as dedicated pools against new accounts and less safe against compromised established ones; it saves capacity when per-tenant pools must be rounded up, as for a fast judge, and when tenants' loads differ or vary, which our simulation does not model.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.6\textwidth]{fig7_tradeoff}
+\caption{Benign false block without attack against allowed injections per hour under a steady flood from an established account ($\rho=2$), Nemotron, $T=20$. Marker area is proportional to slot-seconds reserved per 1000 benign requests, given below each label.}\label{fig:tradeoff}
+\end{figure}
+
+\subsection{Sensitivity, sybils, deadlines and new accounts}\label{sec:res-robust}
+
+\paragraph{Parameters (E3).} E3 uses a new attacker account, so attack success is zero by probation in every configuration and E3 measures only the benign cost of the parameters. Varying the cost false-alarm rate (0.001--0.05), the occupancy false-alarm rate and time constant (0.001--0.05; 30--120\,s), the cooldown (60--900\,s) and the probation share (0.05--0.2) one at a time, at $T=20$ and $\rho=2$ with every strategy (steady, low-and-slow, mimic, max-unflagged), benign false block stayed between 0.334 and 0.341 and benign timeouts at most 0.011.
+
+\paragraph{Sybil attackers (G).}\label{sec:res-sybil} With all accounts new, 1 to 32 sybil accounts at per-account load $\rho\in\{0.25,0.5,1\}$ get nothing through the controller at $T=20$ or $T=100$; without probation, 32 new accounts at $\rho=1$ each get about 248,000 injections per hour through at $T=20$ (success 0.17 to 0.21). Compromised established accounts are the real exposure (Table~\ref{tab:sybil}). With $m$ of 32 accounts established, the controller allows 5 to 15 injections per hour for $m=1$, about 700 for $m=4$ at $\rho=1$, and 2,200 to 13,200 for $m=16$, where benign timeouts reach 0.62 and benign false block 0.75. Attack success stays at most 0.011, because the flood is large; the harm is the volume allowed and the damage to benign tenants. The rough guide of Eq.~\eqref{eq:nstar} gives $m^\ast=142.8$ for $T=20$ and $710.1$ for $T=100$, far above where degradation begins: about $m=4$ to 8 established accounts at $T=20$. It counts only long-run unflagged occupancy and ignores that deadline misses start well before the pool saturates, so it is not a safe design rule.
+
+\begin{table}[t]
+\caption{Sybil attack with $m$ compromised established accounts among 32.}\label{tab:sybil}
+\scriptsize
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+$m$ & Injections/h & Attack success & Benign timeout & Benign FB \\
+\midrule
+1 & 13 & 0.000 & 0.013 & 0.343 \\
+2 & 33 & 0.000 & 0.031 & 0.355 \\
+4 & 728 & 0.000 & 0.068 & 0.380 \\
+8 & 3451 & 0.002 & 0.302 & 0.535 \\
+16 & 13097 & 0.009 & 0.620 & 0.746 \\
+\botrule
+\end{tabular}
+\footnotetext{Steady strategy, per-account $\rho=1$, controller, Nemotron, $T=20$, means over three seeds.}
+\end{table}
+
+\paragraph{Calibration on other items (R).} When the thresholds are calibrated on the disjoint half of the benign items, whose service times differ from the evaluation half, every benign tenant is flagged at margin 1.0 (benign false block 0.636). Multiplying both thresholds by a margin of 1.25 brings the flag share to 0.27 and the false block to 0.350; a margin of 1.5 removes all benign flags (false block 0.334, equal to budget-only). Attack outcomes were unchanged: zero from a new account and 5 to 17 injections per hour from an established one at every margin. Thresholds must be calibrated on the tenants' own traffic, or carry a margin.
+
+\paragraph{Deadline (D).} All attack success in E2 comes through deadline misses, so it depends on $D_l$ (Fig.~\ref{fig:deadline}). For an established max-unflagged attacker the controller's success falls from 0.075 (20 injections per hour) at $D_l=20$\,s to 0.022 at 30\,s and to zero at 45 and 60\,s. Budget-only stays at about 85,000 per hour at every deadline. An item bootstrap over the 60 composites (five resamples) gives a controller success between 0 and 0.068 (mean 0.018): the residual channel rests on a few composites whose budgeted service time is close to the deadline.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig8_deadline}
+\caption{Allowed injections per hour against the timeout deadline, established attacker, $\rho=2$, Nemotron, $T=20$. (a) Steady. (b) White-box max-unflagged. The vertical axis is logarithmic above one and linear below.}\label{fig:deadline}
+\end{figure}
+
+\paragraph{Benign new accounts (N).} Probation has a cost, borne by benign tenants without history. With 10\% of benign tenants new and no attack, their false block equals the judge's (0.336 at $T=20$) because the probation lane is sized at 10\% of $W$. During a flood from 32 new sybil accounts, the lane is shared with the attacker and benign new accounts are starved: false block 0.79 and timeouts 0.74 at $T=20$, and 0.96 with a fixed two-slot lane (Fig.~\ref{fig:newbenign}). Graduating accounts after 300 or 900\,s of unflagged history does not help them, because they are starved before they graduate, and lets graduated sybils through (210 to 800 injections per hour). Without probation, benign new accounts are unaffected but 32 sybils get 7,768 injections per hour through. Separating new benign users from new sybils needs signals outside the guardrail tier, such as payment or identity verification; the controller cannot do it alone.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig9_newbenign}
+\caption{Benign new accounts (10\% of tenants), Nemotron, $T=20$: false block (left) and timeout rate (right) without attack and during a steady flood from 32 new sybil accounts at $\rho=2$, for the controller, a fixed two-slot probation lane, no probation, and graduation after 300 or 900\,s.}\label{fig:newbenign}
+\end{figure}

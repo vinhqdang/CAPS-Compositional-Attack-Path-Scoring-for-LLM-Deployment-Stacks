@@ -27,7 +27,8 @@ Policies (see ``POLICIES``):
   ``w_q`` slots; new (probation) accounts go to a closed probation lane of ``w_p`` slots;
   established unflagged accounts use the open shared lane, which is served by deficit round
   robin over tenants (fair queueing) so that one flooding tenant cannot starve the others.
-- controller-noprobation: as controller, without probation lane and without fair queueing.
+- controller-noprobation: as controller, without probation lane (fair queueing kept).
+- controller-nofair: as controller, without fair queueing on the shared lane.
 - controller-cost / controller-occ: as controller-noprobation, with the cost or the
   occupancy monitor only.
 

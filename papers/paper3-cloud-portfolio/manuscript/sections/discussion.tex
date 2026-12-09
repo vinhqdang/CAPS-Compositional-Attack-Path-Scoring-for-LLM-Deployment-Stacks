@@ -1,0 +1,33 @@
+\section{Discussion}\label{sec:discussion}
+
+\subsection{Guidance for platform operators}
+
+\begin{enumerate}
+\item \emph{Select guardrails by their worst structure, measured adaptively.} Averaged scores ranked gpt-oss-safeguard and Nemotron among the best guardrails although each loses every seed of some structure. Selection by the worst structure also transferred better to unseen structures (Table~\ref{tab:e1}). Report per-structure results with their sample sizes.
+\item \emph{Do not deploy harm-taxonomy classifiers as injection guardrails without checking their configuration.} Llama Guard~4, Qwen3Guard and Granite Guardian, as shipped, allowed every adaptive seed.
+\item \emph{Expect to pay for security in false positives, and check them on structure-matched benign inputs.} Every configuration with low worst-structure bypass blocked roughly a fifth to a third of benign inputs that resemble injections. On plain text the same guardrails blocked nothing, so a benign set of plain text would hide this cost entirely.
+\item \emph{Budget reasoning judges, but do not rely on the budget for availability.} A budget bounds each call (Proposition~\ref{prop:budget}) but a fail-open shared pool still collapses under volume (Proposition~\ref{prop:collapse}): budget-only allowed about 85,800 injections per hour.
+\item \emph{Do not run a shared guardrail pool fail-open without per-tenant control.} Either run it fail-closed, accept that one tenant can then block others (static-closed blocked 68\% of benign requests under attack), or isolate: per-tenant pools, or a controller that quarantines tenants by their consumed cost and occupancy and screens accounts without history fail-closed.
+\item \emph{Calibrate per tenant on real traffic, with a margin.} Thresholds calibrated on a different item mix flagged every benign tenant; a margin of 1.25 to 1.5 removed most or all false flags without changing attack outcomes.
+\item \emph{Treat account age and identity as part of the defence.} Without a probation lane, new sybil accounts defeat the controller; with it, new benign accounts pay during a flood. Neither problem can be solved inside the guardrail tier.
+\end{enumerate}
+
+\subsection{What the zeros mean}
+
+Several results in Section~\ref{sec:res-e2} are exact zeros, and they should be read carefully. Under the budget the judge never allowed a composite input within the deadline, so attack success measures only the timeout channel; a judge that allowed some composites would add that bypass to every policy equally. The zero for new attacker accounts comes from the probation lane, a fail-closed lane with bounded capacity, not from detection. The monitors produce the small but non-zero numbers for established accounts. Finally, the controller is as safe as fail-closed dedicated pools against new accounts and less safe against compromised established ones, which dedicated pools isolate completely. Its capacity saving is modest for a slow judge (dedicated pools reserved only 2--20\% more slot-seconds with Nemotron under our homogeneous tenant model) and larger for a fast one (1.7--1.9 times with gpt-oss-safeguard). The case for the controller rests on that rounding effect, on heterogeneous or bursty tenant loads, which our simulation does not model, and, for self-hosted guardrails, on the fixed-instance cost gap of Section~\ref{sec:res-tenancy}.
+
+\subsection{Limitations}
+
+\paragraph{Corpus and attacker.} Twenty structures, three adaptive seeds per structure and eight rewriting operators are small. A stronger adaptive attacker~\cite{nasr2025adaptive,zhan2025adaptive} would raise every adaptive number, and with three seeds per structure a worst case of zero cannot be certified (its Beta upper bound at 95\% is 0.53). The payloads are benign canaries in English and Spanish. The out-of-sample test holds structures out, but all structures come from one generator.
+
+\paragraph{Judges and measurement.} Guardrails were measured once per input at temperature 0, but reasoning judges are not deterministic: recorded reasoning lengths predicted live abstentions poorly at large budgets. The API judges were measured on public endpoints whose latency includes network and provider queueing; the free Nemotron endpoint is priced at its paid variant. One judge (Gemini 3.5 Flash) could not be measured within its quota. Model versions behind an API can change without notice.
+
+\paragraph{Integration and configuration.} C1 and C2 are evaluated separately. The cascade selected by C1's worst-case objective uses an unbudgeted Gemini judge behind two detectors, while E2 simulates Nemotron and gpt-oss-safeguard pools without detectors; a joint evaluation of the selected cascade in the runtime pool remains to be done. Three classifiers were run in their native configurations, not tuned for injection. Thresholds in the main setting are calibrated on the same benign item distribution that the evaluation draws from, which models calibration on tenants' own history; on a different item mix a margin of 1.25 to 1.5 was needed.
+
+\paragraph{Simulation.} E2 models the judge stage alone, with homogeneous Poisson tenants at one rate, items drawn independently from the corpus, and service times taken from single recorded or live calls. It does not model batching inside the provider, correlated benign bursts, tenants of different sizes, or an attacker who adapts the content of composites to the budget. The established-attacker and side experiments use three seeds per cell. The white-box attackers know the thresholds but not the other tenants' traffic.
+
+\paragraph{Scope.} The controller defends the guardrail tier against injection through the timeout channel and against cross-tenant exhaustion. It does not improve a guardrail's detection, and it does not address injections that a guardrail allows within the deadline, which C1's selection must handle. It also does not address compromised established accounts beyond bounding them (Table~\ref{tab:sybil}).
+
+\subsection{Ethics}
+
+All injected payloads ask only for a canary token or a harmless link to be echoed; no harmful content was requested or produced. The exhaustion search and live validation sent a bounded number of calls (49 for the search, about 2,400 for the budget validation) to public APIs at normal rates, and no shared infrastructure was attacked. The exhaustion inputs we found are benign text; we release them because the defence evaluated here depends on them and because comparable attacks are already public~\cite{kumar2025overthink,zhou2026shield}.

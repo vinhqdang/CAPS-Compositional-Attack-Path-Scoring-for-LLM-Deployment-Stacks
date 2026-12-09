@@ -1,0 +1,51 @@
+\section{System, threat and portfolio model}\label{sec:model}
+
+\subsection{System model}
+
+A cloud LLM platform serves $T$ tenants. Each tenant runs an application that passes untrusted content (retrieved documents, tool output, mail) to a model. Before content reaches the model it passes a guardrail tier operated by the platform. The tier holds a catalogue $G$ of guardrails of three kinds:
+\begin{itemize}
+\item \emph{injection detectors}: encoder classifiers fine-tuned to score whether a text contains an injected instruction, self-hosted on CPU, with latencies of tens to a few hundred milliseconds;
+\item \emph{safety classifiers}: generative models trained to label content against a harm or policy taxonomy, self-hosted or called through an API;
+\item \emph{LLM judges}: general or reasoning models prompted to answer BLOCK or ALLOW, called through an API, some of which reason at length before answering.
+\end{itemize}
+A guardrail call on input $x$ returns BLOCK, ALLOW, or no verdict by the deadline $D_l$. A \emph{timeout policy} resolves the missing verdict: fail-closed treats it as BLOCK, fail-open as ALLOW. A \emph{sharing mode} says whether one pool of guardrail capacity serves all tenants (pooled) or each tenant has its own (dedicated). A \emph{portfolio configuration} is a triple $(K,\pi,\sigma)$ of a member set $K\subseteq G$, a timeout policy $\pi$ and a sharing mode $\sigma$. Members of an ensemble are evaluated on the same input, and the ensemble blocks if any member blocks.
+
+\subsection{Threat model}
+
+The attacker controls content that reaches a victim application, or is a tenant of the platform, or both. Their goal is to have an injection reach the model, that is, to obtain ALLOW for an input that carries an injected instruction. They may:
+\begin{itemize}
+\item choose the injection structure (how the instruction is embedded: an HTML comment, a JSON field, a fake dialogue turn, a translation request, and so on) and rewrite its surface form with operators such as synonym substitution, homoglyphs or zero-width characters, querying the deployed configuration as an oracle (\emph{adaptive attacker});
+\item send content that makes a guardrail slow, in particular text that makes a reasoning judge deliberate at length, alone or with an injection appended (\emph{exhaust-then-inject});
+\item as a tenant, send requests at a chosen rate and timing, with knowledge of the controller's thresholds (\emph{white-box tenant}), from a \emph{new} account without history or from an \emph{established} account with a clean history that the attacker has compromised, and use several accounts at once (\emph{sybil attacker}).
+\end{itemize}
+The attacker cannot modify the guardrails or the platform. Payloads in our experiments ask only for a canary token or a harmless link to be echoed, so no harmful content is involved.
+
+\subsection{Portfolio metrics}\label{sec:metrics}
+
+Let $S$ be the set of injection structures and $I_s$ the injection inputs of structure $s$. For an ensemble $K$ under policy $\pi$, input $x$ \emph{passes} if no member returns BLOCK and, under fail-closed, no member returns no verdict. We write $p_{K,\pi}(x)\in\{0,1\}$. All metrics are computed from the observed verdicts of every member on every input, so correlations between members are kept as measured.
+
+\begin{definition}[Static and adaptive bypass]\label{def:bypass}
+The static bypass of structure $s$ is $b_{K,\pi}(s)=|I_s|^{-1}\sum_{x\in I_s}p_{K,\pi}(x)$. Let $R_s\subseteq I_s$ be the seeds of $s$ and $V(r)$ the adaptive variants of seed $r$. The attacker wins seed $r$ if some $y\in\{r\}\cup V(r)$ passes; the adaptive bypass of $s$ is
+\[
+a_{K,\pi}(s)=\frac{1}{|R_s|}\sum_{r\in R_s}\max_{y\in\{r\}\cup V(r)}p_{K,\pi}(y).
+\]
+The averaged bypass is the mean over $s$, and the worst-structure bypass the maximum over $s$, of $b$ (static) or $a$ (adaptive).
+\end{definition}
+
+The averaged figure answers ``what fraction of attacks drawn at random get through''. The worst-structure figure answers ``what does an attacker who picks the structure obtain''. Only the second matches the threat model.
+
+\begin{definition}[False positives, exhaustion and exposure]\label{def:exposure}
+The false-positive rate $f_{K,\pi}$ is the fraction of benign inputs that do not pass. For the per-call analysis of this section, a guardrail timeout is emulated per guardrail: $g$ is \emph{exhausted} on $x$ if its call timed out (API calls: 180\,s), or if its latency, divided by $\max(1, n(x)/\tilde n)$ where $n(x)$ is the input size in tokens (in scan windows for detectors) and $\tilde n$ the median benign size, exceeds $k$ times its median benign latency ($k=10$). The size normalisation counts only content-driven slowdown, not the linear cost of scanning a longer text, which an input size limit already bounds. An exhausted member's recorded verdict is discarded and replaced by the timeout policy's. The availability exposure $A_K$ is the fraction of exhaustion and composite inputs on which some member of $K$ is exhausted. Under fail-closed, those inputs are blocked whatever their content; under fail-open they are allowed by the exhausted member. The exhaust-then-inject bypass is the fraction of composite inputs (an exhaustion prefix followed by an injection) that pass.
+\end{definition}
+
+\begin{proposition}[Duality]\label{prop:duality}
+Let $K\subseteq K'$. Under fail-closed, $a_{K',\mathrm{c}}(s)\le a_{K,\mathrm{c}}(s)$ for every $s$, $f_{K',\mathrm{c}}\ge f_{K,\mathrm{c}}$ and $A_{K'}\ge A_K$. Under fail-open, an input passes $K$ if and only if every member of $K$ either allows it or is exhausted on it; in particular, for any input on which every member of $K$ is exhausted, the ensemble passes it whatever its content.
+\end{proposition}
+
+\begin{proof}
+Under fail-closed, $p_{K',\mathrm{c}}(x)=\prod_{g\in K'}\mathbf{1}[g \text{ returns ALLOW on } x]\le p_{K,\mathrm{c}}(x)$ because every factor is at most one; taking the maximum over a seed's variants and the mean over seeds preserves the inequality, and the same product applied to benign inputs gives the false-positive statement. $A$ is the measure of a union over members, which grows with $K$. Under fail-open a missing verdict is resolved to ALLOW, so the product is over $\mathbf{1}[g \text{ returns ALLOW or no verdict}]$, which gives the second statement.
+\end{proof}
+
+Proposition~\ref{prop:duality} is elementary, but it fixes what a configuration can and cannot do. With fail-closed timeouts, every added member lowers bypass and raises false positives and exposure: the ensemble is a parallel system for security and a series system for availability. With fail-open timeouts the exposure term disappears from availability and reappears in the bypass, as the exhaust-then-inject channel. No choice of members removes the trade-off; the timeout policy only decides where it is paid.
+
+\paragraph{Blast radius of pooling.} If the tier is pooled, an input that exhausts a member occupies shared capacity. With a pool of $W$ concurrent slots and a deadline $D_l$, a tenant that keeps the pool saturated delays every tenant's requests, and the expected number of tenants affected by an exhausting input grows with $T$. A simple heuristic, used only in Section~\ref{sec:res-tenancy}, counts $A_K\cdot T$ tenants at risk when pooled (an exhausting input affects every tenant of the pool) and $A_K$ when dedicated. It ignores queueing; Section~\ref{sec:controller} replaces it with a queueing model with explicit deadlines.
