@@ -1,0 +1,39 @@
+\documentclass[11pt,a4paper]{letter}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{url}
+\usepackage{parskip}
+\signature{Quang-Vinh Dang\\British University Vietnam, Hung Yen, Vietnam\\\url{vinh.dq4@buv.edu.vn}\\ORCID 0000-0002-3877-8024}
+\address{Quang-Vinh Dang\\British University Vietnam\\Hung Yen, Vietnam\\\url{vinh.dq4@buv.edu.vn}}
+\begin{document}
+\begin{letter}{Guest Editors, Topical Collection\\\emph{Intelligent Cloud Platforms: AI/ML Integration for Autonomous Optimization and Security}\\Journal of Cloud Computing}
+\opening{Dear Guest Editors,}
+
+I submit the research article \emph{``Parallel for Security, Series for Availability: An Autonomous Guardrail Portfolio Controller for Multi-Tenant Cloud LLM Platforms''} for consideration in the topical collection \emph{Intelligent Cloud Platforms: AI/ML Integration for Autonomous Optimization and Security} of the Journal of Cloud Computing.
+
+\textbf{What the manuscript reports.} Cloud platforms that host large language model applications screen untrusted content with guardrails that are usually run as a shared service for many tenants. The pool's capacity, its timeout and what it does on timeout are platform decisions, yet guardrails are chosen by benchmark averages and the pool is run as if it could not be attacked. The manuscript makes three contributions.
+\begin{enumerate}
+\item A measurement of twelve guardrails on 1021 inputs covering twenty injection structures, adaptive rewrites, matched benign inputs and resource-exhaustion payloads. For eight of the ten usable guardrails some structure passes on all three adaptive seeds, although averaged bypass is as low as 0.18, and short benign-looking text drives a reasoning judge to its output limit, so that a fail-open timeout turns exhaustion into injection bypass.
+\item An offline selector that chooses a detector-to-judge cascade by worst-case rather than averaged bypass, which lowers held-out worst-structure bypass from 0.75 to 0.33.
+\item A runtime controller for the shared judge pool that combines a Lyapunov drift-plus-penalty admission rule, with a proved bound on the fail-open time any account or the class of new accounts can obtain, and per-account CUSUM detection. In a simulation driven by measured judge calls at twice the pool's capacity, a budgeted fail-open pool lets about 85\,800 injections per hour through; the controller lets none through for two judges and 5 to 100 tenants, and keeps benign false blocks within 0.004 of the judge's own rate. The limits we observed, including a calibration margin and small leaks at low load, are reported.
+\end{enumerate}
+
+\textbf{Fit to the collection.} The work treats the guardrail tier as a multi-tenant cloud resource and gives it an autonomous controller: offline selection of the screening portfolio and online admission control with guarantees against cross-tenant exhaustion. It therefore addresses both the autonomous optimisation and the security themes of the collection, and should interest readers who operate shared inference services.
+
+\textbf{Journal policies.}
+\begin{itemize}
+\item The manuscript has not been published and is not under consideration for publication elsewhere. Earlier work by the author on compositional attack-path scoring for LLM deployment stacks (Artificial Intelligence and Applications, 2026) is cited; it addresses a different problem, and the measurements, methods and results reported here are new.
+\item I am the sole author and approve the manuscript for submission.
+\item I declare no competing interests.
+\item The code, the corpus, every guardrail verdict and all simulation results are publicly available in the GitHub repository given in the Availability of data and materials section.
+\item An AI-based language tool was used to support the writing. This is declared in the Methods section; I reviewed all text and take full responsibility for the content.
+\end{itemize}
+
+\textbf{Request for an APC waiver.} This research received no funding, and I have no grant or institutional budget from which to pay the article processing charge. In line with the journal's policy that discretionary requests be made at submission, I respectfully request a full waiver of the APC or, if that is not possible, the largest discount available on grounds of financial need. I am based at British University Vietnam, in a lower-middle-income country, and would be glad to provide any further information the editorial office needs to assess this request.
+
+Thank you for considering the manuscript.
+
+\closing{Yours sincerely,}
+\end{letter}
+\end{document}

@@ -22,9 +22,10 @@ Controller v2 (9 Dec 2026) replaces the threshold rules with drift-plus-penalty 
 **Manuscript (9 Dec 2026):** full draft in `manuscript/` (Springer `sn-jnl`,
 `sn-mathphys-num`, double spacing, line numbers; 58 pages). Build with
 `cd manuscript && pdflatex main && bibtex main && pdflatex main && pdflatex main`.
-Open items before submission: Zenodo DOI for code and data (placeholders in
-`sections/declarations.tex`); paper 2 is not cited because it has no manuscript yet;
-C1 (cascade) and C2 (runtime controller) are evaluated separately, not jointly.
+Data and code are cited from the GitHub repository (no Zenodo archive for now). Cover
+letter, with an APC waiver request (no funding), in `cover_letter/`. Open items: paper 2
+is not cited because it has no manuscript yet; C1 (cascade) and C2 (runtime controller) are
+evaluated separately, not jointly.
 
 ---
 
